@@ -1,0 +1,192 @@
+OUTPOST ROADMAP AND HANDOVER NOTES
+==================================
+For anyone (person or AI) continuing PhonePad Arcade's survival game, "Outpost".
+You have the codebase, so this file explains intent, decisions, what exists, and the
+order we suggest building things in. Read sections 1-4 before touching code.
+
+
+1. THE PRODUCT
+--------------
+PhonePad Arcade: the laptop browser is the shared game screen; Android phones are the
+controllers (same Wi-Fi/hotspot). Run it with start.bat (node server.js, zero npm
+dependencies). Env vars: PORT, NO_BROWSER, DATA_DIR (default ./data).
+
+"Outpost" (flat) and "Outpost 3D" (third person, own view per player, max 4 views) are the
+persistent survival game. They share ONE island and ONE save (data/save-outpost.json,
+plus a .bak), written through the localhost-only GET/POST /save/outpost.
+
+THE MAIN GOAL (the owner's words): make this a very good game for BUILDING STRUCTURES.
+Every other feature should be judged by whether it gives building a purpose or makes it
+more fun. Controls live on the phone; information lives on the laptop screen.
+
+
+2. HOW THE CODE IS ORGANISED
+----------------------------
+server.js              HTTP + hand-written WebSocket server. Accounts (name + PIN,
+                       salted scrypt, lockout), saves, relays messages.
+                       Phone -> server: in (stick values), btn (regex ^[a-z0-9]{1,12}$),
+                       view (map position/zoom), signout, new, login.
+                       Server -> phone: auth, layout, you, kit, mode, island, buzz, msg.
+                       Game -> server: to, accounts, resetpin. Max frame 64 KB.
+public/index.html      The game screen: menu, player list, loads games/*.js.
+public/pad.html        The phone controller. Layouts: sticks, "survive" (flat Outpost),
+                       "tpp" (Outpost 3D: move stick, drag-to-look, USE, bag, fly, hotbar
+                       arrows, map button). Overlay #nav = D-pad + PLACE/DEMOLISH/EXIT
+                       (build map) or D-pad + TAB/PIN/ENTER/EXIT (bag). #mapView = big map.
+public/games/kit.js    Shared helpers.
+public/games/outpost.js    ALL the rules: world generation, nodes (trees, rocks, ore,
+                       bushes), builds, crafting, creatures, day/night, characters, saves,
+                       bots (botThink), outline plan. Draws the flat view too.
+public/games/outpost3d.js  Wraps outpost.js (uses a hub proxy with freeRoam:true), adds a
+                       small WebGL renderer, per-player cameras, HUD, bag panel, build
+                       map panel, big map panel, corner map. base.view() exposes world data.
+Game API (every game): GAMES.push({id,name,icon,desc,controls,minPlayers,newWorld,
+  create(hub)}) and create returns {update(dt), draw(ctx,w,h), onButton(p,b) (return true
+  if consumed), onLeave(p), onView(p,m), ended, endText, next(), destroy()}.
+  Players: {id,num,acct,label,tag,color,input,raw,connected,gw,bot}.
+
+Save format (snapshot() in outpost.js): seed, time, changed nodes, regrow, builds
+  [tile,kind,hp,height], bags, bagsRescued, chars (per account: position, hp, food, inv,
+  sel, pins, bed), stock (bots' materials), plan (the outline to build; null = default
+  starter house, [] = none). If you change a format, migrate old saves; the owner has a
+  long-running world and a large inventory they care about.
+
+Test hooks: base._test = {craft, heroes, builds, time, snapshot, restore, ITEMS, RECIPES}.
+
+
+3. WHAT EXISTS TODAY (state of the game)
+----------------------------------------
+World: one 128-wide island, terrain (water, sand, grass, forest, rocky), trees, rocks,
+  ore, bushes (thinned out on purpose). 3D has gentle visual-only hills; the rules are flat.
+Day/night: crawlers at night burn in the morning; campfires keep them away. Wolves, deer.
+Characters: health, food, bag, death drops a bag where you fall (now placed on open
+  ground, trees no longer regrow over it, gold beam in 3D, bigger dot on the map).
+Building today: wood and stone bases, edge-mounted wood/stone walls (stack up to 10 high,
+  TALL), doors (creatures can't pass), beds (spawn point), campfires, and chests. Walls
+  and furniture attach to individual base tiles. Half the cost is returned when
+  demolished. Older whole-tile blocks remain supported in the builds Map.
+Outline plan: in 3D, the phone map button / build map (📐) lets you draw an outline on a
+  map of the island (cursor moves, grid snaps to the way you face). PLACE only draws an
+  OUTLINE; it never builds or spends anything. Bots build it from THEIR materials.
+  DEMOLISH acts on the highlighted square (building or outline). There is deliberately
+  NO "demolish all" button (owner asked for it to be removed).
+Bots: fight threats, stay near the owner (host), mine everything, open doors, split what
+  they mine 50/50 with the host, have unlimited storage, hand EVERYTHING to the host at
+  every nightfall, build outline pieces using only the materials they hold, and "hunt" for
+  missing materials even far away. They do NOT eat, drink or sleep yet.
+Controls: bag with tabs (Tools, Build, Food, Materials), scrolling grid, "make" tiles,
+  PIN to a quick bar. Big map: phone button top-left, drag, pinch, +/-; the laptop mirrors
+  it. Fly (🕊️), corner map (rotates smoothly with you), build grid (snaps to facing).
+Not present: workbench/stations, animals to rear, farming, thirst, sleeping, weather,
+  other islands, a bigger world, floors, roofs, stairs. Placeable chests and edge walls
+  are already implemented. A foundation action targets four independent base tiles in a
+  2x2 square; each tile can be demolished separately or receive its own walls.
+
+
+4. DESIGN DECISIONS ALREADY MADE BY THE OWNER (do not re-litigate)
+------------------------------------------------------------------
+- Phone = controls, laptop = display. Build/bag menus show on the laptop; the phone turns
+  into a D-pad with ENTER/EXIT style buttons. Not a phone drawing board.
+- Placing = outline only. Bots do the building with materials they gathered.
+- Everything you build must sit on a BASE (foundation), made of wood or stone. One new
+  foundation placement lays out four separate 1x1 bases in a 2x2 square; each base keeps
+  its own walls and can be demolished separately. Existing saved foundations stay 1x1.
+- A foundation action validates all four destination tiles first and rejects the whole
+  action if any tile is invalid. If valid, place the four independent bases sequentially
+  about 10 ms apart. Do not enlarge the visual tile scale.
+- The base is a flat platform slightly above the ground with FOUR LEGS. Each leg reaches
+  the ground at its own length, so the base stays level on a slope. THE GROUND IS NOT
+  FLATTENED. The first base snaps to a tile and to one of its four orientations. Every
+  further base snaps to a neighbouring base at the same height.
+- Walls take ONE EDGE OF A BASE (not a whole tile). A door is placed in a wall. The player
+  picks which side a piece goes on.
+- Old whole-tile blocks should be kept working (or converted) rather than deleted.
+- Wanted next: floors, ceilings/roofs, stairs, more pieces, workbench and other stations,
+  bots depositing into chests and eating/drinking/sleeping, animals to rear, farming, and
+  more boat-connected islands with a fuller world.
+
+
+UPDATE (after the first build pass): Step 1 (four-base placement) is PARTIALLY DONE and Step 2
+(edge walls, doors in walls, side picker) is DONE. New foundation placement lays out four
+separate bases; existing saved bases remain unchanged. The current implementation adds those four
+bases synchronously; the requested 10 ms sequential placement cadence is not implemented yet.
+How it works now: builds Map tile ->
+a base {k:'base'|'stonebase', edges:{0..3 (N,E,S,W):{k,hp,n}}, top:{k,hp}} or an old whole-tile block.
+Plan entries are [x,y,kind,height,side] (side 0-3 edge, 4 = furniture on a base, none = old block).
+Collision for thin walls is edgeHit() in outpost.js; bots path with wallBetween(). The renderer
+(outpost3d.js) caches static building geometry in GPU buffers per 16x16 chunk and rebuilds cached
+chunks when v.buildRev changes. Doors and fires are drawn live; trees, rocks and bushes are still
+drawn every frame. Platform height = highest ground under a connected group of bases + 0.35.
+Not done yet: the 10 ms foundation placement cadence, creatures breaking thin walls (they just
+queue), and floors/roofs/stairs (Step 5). Everything below is the original plan.
+
+5. SUGGESTED BUILD ORDER (with rough size)
+------------------------------------------
+Do these one at a time, test each, and keep the world playable after every step.
+
+Step 1 - Four-base placement batch (small; cadence pending)
+  A foundation action places four separate 1x1 bases in a 2x2 pattern, validates every
+  destination before changing the world, then places them about 10 ms apart. Preserve
+  per-tile walls/demolition and old saves; do not change visual tile scale.
+Step 2 - Edge walls, doors in walls, side picker (large; biggest data change) — DONE
+  Builds become per-edge pieces on a base. Touches: collision, bot pathfinding (search),
+  bot building (botThink), outline plan format, save format (migrate!), the build map
+  panel and phone side picker, demolish, drawing. Do this as one coherent change.
+Step 3 - Workbench/stations and chest workflows (medium)
+  Chests are already placeable and bots can withdraw supplies from them. Add workbench
+  crafting requirements and let bots deposit supplies into chests (instead of, or as well
+  as, the nightly handover to the host).
+Step 4 - Needs and bot life (medium)
+  Thirst, sleep (beds, skipping or surviving the night), weather. Bots eat, drink and
+  sleep, so houses, beds and food stores have a purpose. Bot jobs (lumberjack, miner,
+  builder, farmer, guard).
+Step 5 - Floors, roofs, stairs (very large)
+  Multiple levels: walking at different heights, collision per level, stairs, bots that
+  climb and build above ground. Biggest change to physics and bot AI. Plan it after Step 2
+  so bases and edges already exist.
+Step 6 - Animals and farming (medium)
+  Taming, pens, breeding, produce (eggs, wool), crops, wells, fishing.
+Step 7 - Finite archipelago (largest technical change; working assumption)
+  Several islands, boats, biomes, caves, ruins, creatures that raid bases. Needs
+  chunked world data, chunked rendering, a different save layout, pathfinding and map
+  changes. Keep the existing 128x88 island as the home island and connect several saved
+  islands by boat. Preserve/migrate existing saves before changing the save layout.
+Extras later: material tiers (wood, stone, metal), saving/reusing designs, furniture and
+  decoration, a comfort/shelter rating, quests, trading, a creative mode.
+
+Performance note: the target laptop has Intel UHD 620 graphics (1920x1080 at 120 Hz,
+  i7-8650U). 3D aims for 60 fps with 1-2 views and 30 fps with 3-4, with automatic
+  resolution scaling (see outpost3d.js stats). Static building geometry is now cached in
+  per-chunk GPU buffers instead of being re-uploaded every frame; continue checking frame
+  rate with dense builds and multiple views on the target laptop.
+
+
+6. GUIDELINES FOR WHOEVER CONTINUES
+-----------------------------------
+- Be economical. The owner has limited usage. Keep answers short and in plain language,
+  avoid new planning documents (this file is the exception), and don't build things that
+  were not asked for.
+- Prefer simple, lightweight code. If a request may require rewriting large chunks of
+  code, ask the owner before proceeding; otherwise build one roadmap step at a time.
+- Verify visually. Several bugs only showed on screen (a comment swallowed a line and made
+  the red triangle vanish; a campfire hidden behind the character; a door that looked
+  like a wall). Before saying something works, open it in the browser pane and look.
+- Test with real behaviour, not only logic: run node server.js on a spare port (for
+  example PORT=3010 NO_BROWSER=1 DATA_DIR=<temp folder>), open the game screen in one
+  browser tab, open /pad in another tab as a fake phone (create a throwaway test account
+  there), and press the real buttons. NEVER point tests at the owner's real data folder;
+  it holds their account and their long-running world.
+- Also write headless tests: load games/kit.js and the game files into a Node vm sandbox
+  with a fake canvas and a fake hub, then drive onButton/update and check results (place,
+  demolish, bots building, night handover, bag, saving/loading).
+- Edit carefully: after every change run node --check on the changed files, and re-run
+  the headless tests. If you patch files with a script, make sure every replacement
+  applied (a half-applied script has happened).
+- Phone messages are limited: btn names must match ^[a-z0-9]{1,12}$, and server frames
+  are capped at 64 KB. Add new message types in server.js deliberately.
+- Keep the owner's world safe: migrate saves, never wipe data/save-outpost.json, and
+  keep the .bak behaviour.
+- Respect the standing decisions in section 4. If something there must change, ask.
+- When finished with a step, tell the owner in a few lines: what to restart (start.bat)
+  and reload, what changed in plain words, and what was and wasn't tested on a real
+  phone (so far nothing has been tested on real phones, only in browser windows).
