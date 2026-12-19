@@ -213,14 +213,21 @@ const ITEMS = {
   plot: { ic: '🌱', title: 'Planter', hp: 8, lvl: 1, rows: [['name', '✎', 'Name', ['Veg patch', 'Berry row']], ['slot1', '🌾', 'Farmer', ['nearest', 'B2 🌾', 'B6 🌾']], ['crop', '🥕', 'Grows', ['vegetables', 'berries']]],
     perks: ['Ripens in about 3 minutes, faster in rain', 'Its farmer picks it when ripe and replants'] },
 };
+// B5 already guards the north tower by day; B7 guards the beach post by night. Same shift as here = a conflict that needs TRANSFER HERE.
+const BUSY = { 'B5 🛡️': { at: 'North tower', when: 'day only' }, 'B7 🛡️': { at: 'Beach post', when: 'night only' } };
+const overlap = (a, b) => a === 'day and night' || b === 'day and night' || a === b;
+let snap = null, moved = {};
+const guardConflict = () => { if (tgt() !== 'post') return null; const g = ITEMS.post.rows[1][3][iv.post[1]], b = BUSY[g], here = ITEMS.post.rows[4][3][iv.post[4]]; return b && !moved[g] && overlap(b.when, here) ? { g, b } : null; };
+function closeCard() { if (tgt() === 'post' && guardConflict()) iv.post[1] = snap ? snap[1] : 0; moved = {}; snap = null; setMode('play'); }
 const iv = {}; for (const [k, d] of Object.entries(ITEMS)) iv[k] = d.rows.map(() => 0); iv.post[1] = 1;
 const tgt = () => $('tgt').value;
 function itemAdjust(d) { const k = tgt(); if (k === 'bot') return botAdjust(d); const r = ITEMS[k].rows[S.row]; if (r) iv[k][S.row] = (iv[k][S.row] + d + r[3].length) % r[3].length; }
 function renderItem() {
   const k = tgt(), D = ITEMS[k], row = (i, html) => '<div class="row2' + (S.row === i ? ' sel' : '') + '">' + html + '</div>';
-  const lock = (r) => (r[4] ? '<span class="tag">' + r[4] + '</span>' : '');
+  const lock = (r) => (r[4] ? '<span class="tag">' + r[4] + '</span>' : ''), gc = guardConflict();
+  const busyTag = (i) => { if (k !== 'post' || i !== 1) return ''; const g = D.rows[1][3][iv.post[1]], b = BUSY[g]; return b ? (gc ? '<span class="tag" style="background:#6b3a20">on ' + b.at + ' · ' + b.when + '</span><span class="tag" style="background:#1f6b4a">TRANSFER HERE</span>' : moved[g] ? '<span class="tag" style="background:#1f6b4a">transferred</span>' : '<span class="tag">also ' + b.at + ' · ' + b.when + ' — no clash</span>') : ''; };
   $('itemCard').innerHTML = '<div class="who"><div style="font-size:46px;margin:8px 0">' + D.ic + '</div><b>' + D.title + '</b><small>level ' + D.lvl + '</small><div class="meter"><i style="width:90%;background:#ff5d73"></i></div><small>' + D.hp + ' hp</small></div>' +
-    '<div>' + D.rows.map((r, i) => row(i, '<span class="k">' + r[1] + '</span><span>' + r[2] + '</span><span class="v">◀ ' + r[3][iv[k][i]] + ' ▶</span>' + lock(r))).join('') + '<div class="free">A: done · on the Name row A opens the phone keyboard</div></div>' +
+    '<div>' + D.rows.map((r, i) => row(i, '<span class="k">' + r[1] + '</span><span>' + r[2] + '</span><span class="v">◀ ' + r[3][iv[k][i]] + ' ▶</span>' + lock(r) + busyTag(i))).join('') + '<div class="free">A: done · on the Name row A opens the phone keyboard</div></div>' +
     '<div><h4>WHAT IT DOES</h4>' + D.perks.map((p) => '<div class="perk">' + p + '</div>').join('') + '</div>';
 }
 const ORDERS = [['🤝', 'follow'], ['📍', 'here'], ['✋', 'wait'], ['🪓', 'role'], ['⛺', 'banish']];
@@ -239,12 +246,12 @@ const tabCells = icoCells($('tabs'), TABS), bagCells = icoCells($('bagGrid'), BA
 
 const orderCells = mk($('ordersList'), ORDERS.map((o) => o[0]));
 
-function setMode(m) { S.mode = m; S.ord = 0; S.row = 0; render(); }
+function setMode(m) { if (m === 'bot') { snap = JSON.parse(JSON.stringify(iv[tgt()] || [])); moved = {}; } S.mode = m; S.ord = 0; S.row = 0; render(); }
 const toggle = (m) => setMode(S.mode === m ? 'play' : m);
 
 function labels() {
   const m = S.mode, held = hotMenu.cur;
-  const a = { play: ['berries', 'meat', 'stew', 'veg'].includes(held) ? 'EAT' : ['hand', 'wood', 'stone', 'fibre'].includes(held) ? 'USE' : 'HIT', bag: 'HOLD', build: built.has(S.by * 10 + S.bx) ? 'REMOVE' : 'PLACE', map: 'ZOOM', ordersO: 'ORDER', bot: 'DONE' }[m];
+  const a = { play: ['berries', 'meat', 'stew', 'veg'].includes(held) ? 'EAT' : ['hand', 'wood', 'stone', 'fibre'].includes(held) ? 'USE' : 'HIT', bag: 'HOLD', build: built.has(S.by * 10 + S.bx) ? 'REMOVE' : 'PLACE', map: 'ZOOM', ordersO: 'ORDER', bot: (tgt() !== 'bot' && S.row === 1 && guardConflict()) ? 'TRANSFER' : 'DONE' }[m];
   $('lblA').textContent = a; $('lblB').textContent = m === 'play' ? ($('tgt').value === 'bot' ? 'ORDERS' : 'OPEN') : 'BACK';
   fit($('A')); fit($('B'));
 }
@@ -292,10 +299,11 @@ function act() {
   if (m === 'play') { $('screen').animate([{ filter: 'brightness(1.6)' }, { filter: 'none' }], 120); }
   else if (m === 'build') { const i = S.by * 10 + S.bx; built.has(i) ? built.delete(i) : built.set(i, { p: buildMenu.cur, ph: 1 }); }
   else if (m === 'bag') { hotMenu.set(BAG[S.brow * 4 + S.bi]); setMode('play'); return; }
+  else if (m === 'bot' && tgt() !== 'bot') { const c = S.row === 1 && guardConflict(); if (c) { moved[c.g] = true; render(); return; } closeCard(); return; }
   else if (m === 'ordersO' || m === 'bot') { setMode('play'); return; }
   render();
 }
-function back() { if ((S.mode === 'play' || S.mode === 'build') && menuNow().back()) return; if (S.mode === 'play') setMode('bot'); else setMode('play'); }
+function back() { if (S.mode === 'bot' && tgt() !== 'bot') return closeCard(); if ((S.mode === 'play' || S.mode === 'build') && menuNow().back()) return; if (S.mode === 'play') setMode('bot'); else setMode('play'); }
 function strip(id) {
   if (id === 'fly') { S.fly = !S.fly; setMode('play'); }
   else if (id === 'sleep') { S.sleep = !S.sleep; setMode('play'); }
