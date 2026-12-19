@@ -424,3 +424,35 @@ test('items: guard post assignment saves, conflicts need TRANSFER, beds are clai
   const inv = v.builds.get(ch).top.inv;
   assert.ok((inv.cooked || 0) >= 3 && !inv.meat, 'the cook turned the chest raw meat into cooked: ' + JSON.stringify(inv));
 });
+
+test('guards mend armour at a workbench, hunters shoot from range, points raise attributes, towers and private chests', async () => {
+  const { base, host } = envWithBots(3);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W;
+  const put = (x, y, top) => { const i = y * W + x; v.builds.set(i, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top }); return i; };
+  const bx = Math.floor(h.x), by = Math.floor(h.y);
+  // armour: worn out guard goes to the bench
+  const bench = put(bx + 3, by, { k: 'bench', hp: 8, dir: 0 });
+  const g = v.heroes.get('#b1'); g.role = 'guard'; g.inv.armor = 1; g.arm = 2; Object.assign(g, { x: bx + 0.5, y: by + 2.5 });
+  Object.assign(v.stock || {}, { metal: 10, fiber: 10 });
+  const st = v.stock; st.metal = 10; st.fiber = 10;
+  for (let k = 0; k < 150 && (g.arm ?? 20) < 20; k++) { base.update(0.1); h.hp = 10; h.food = 10; h.thirst = 10; g.hp = 10; g.food = 10; g.thirst = 10; }
+  assert.equal(g.arm, 20, 'the guard repaired its armour'); assert.equal(st.metal, 7);
+  // attribute points
+  const before = base.attrOf('#b1'); assert.ok(before.pts > 0);
+  assert.equal(base.orderBot(host, '#b1', 'attr:str'), true); assert.equal(base.attrOf('#b1').str, before.str + 1); assert.equal(base.attrOf('#b1').pts, before.pts - 1);
+  // post upgrade needs materials and admits hunters
+  const post = put(bx - 3, by, { k: 'post', hp: 8, dir: 0 }), ref = { kind: 'post', i: post, lv: 0 };
+  st.wood = 0; base.itemAdjust(host, ref, 'up', 1); assert.ok(!v.builds.get(post).top.tier, 'no materials, no upgrade');
+  st.wood = 10; st.stone = 10; base.itemAdjust(host, ref, 'up', 1); assert.equal(v.builds.get(post).top.tier, 2);
+  // private chest
+  const ch = put(bx, by - 3, { k: 'chest', hp: 8, dir: 0, inv: {} });
+  base.itemAdjust(host, { kind: 'chest', i: ch, lv: 0 }, 'open', 1);
+  assert.equal(v.builds.get(ch).top.open, 'me');
+  // hunter shoots a wolf from range
+  const hu = v.heroes.get('#b2'); hu.role = 'hunter'; Object.assign(hu, { x: bx + 0.5, y: by + 6.5 }); hu.cool = 0;
+  base.view().mobs.push({ kind: 'wolf', x: hu.x + 5, y: hu.y, r: 0.4, hp: 6, maxHp: 6, dir: 0 });
+  const w = base.view().mobs[base.view().mobs.length - 1];
+  for (let k = 0; k < 40 && w.hp >= 6; k++) { base.update(0.1); h.hp = 10; hu.hp = 10; hu.food = 10; hu.thirst = 10; }
+  assert.ok(w.hp < 6 || !base.view().mobs.includes(w), 'the hunter hurt the wolf ' + JSON.stringify([hu.x, hu.y, hu.sleeping, hu.resting, hu.dead, hu.cool, w.x, w.y, w.hp]));
+});

@@ -135,12 +135,18 @@ GAMES.push({
       }
       return best;
     }
+    const ATTR_ROWS = [['str', '💪', 'Strength'], ['grit', '🧱', 'Grit'], ['wit', '🧠', 'Wit']];
+    function attrRows(t) {
+      const a = base.attrOf(t.key); if (!a || !(a.pts > 0)) return [];
+      return ATTR_ROWS.filter(([k]) => a[k] < 6).map(([k, icon, n]) => ({ act: 'attr:' + k, icon, name: `${n} +1 (${a.pts} points left)` }));
+    }
     function ordersList(v, e, t) {
       if (!t) return [];
       const host = e.p.id === hub.hostId;
       if (!t.p.bot) return host ? [{ act: 'ban', icon: '🚫', name: 'Banish ' + t.p.label }] : [];
       return [
         ...ROLES.map(([r, icon]) => ({ act: 'role:' + r, icon, name: r[0].toUpperCase() + r.slice(1), on: t.role === r })),
+        ...attrRows(t),
         { act: 'here', icon: '📍', name: 'Work here' },
         t.follow === e.key ? { act: 'free', icon: '🚶', name: 'Go your own way' } : { act: 'follow', icon: '🤝', name: 'Follow me' },
         t.stay ? { act: 'free', icon: '▶️', name: 'Carry on' } : { act: 'stay', icon: '✋', name: 'Wait here' },
@@ -1188,7 +1194,7 @@ GAMES.push({
       ctx.fillStyle = '#9aa0c3'; ctx.font = '12px system-ui';
       const state = t.dead > 0 ? 'down' : t.sleeping ? 'asleep' : t.resting ? 'resting' : t.stay ? 'waiting' : t.follow === e.key ? 'with you' : t.p.bot ? (t.role === 'guard' ? 'on guard' : 'working') : 'online';
       const at = t.p.bot && base.attrOf ? base.attrOf(t.key) : null;
-      ctx.fillText(`${Math.ceil(t.hp)} hp · food ${Math.round(t.food ?? 0)} · ${t.role || 'player'} · ${state}` + (at ? ` · 💪${at.str} 🧱${at.grit} 🧠${at.wit}` : ''), px + 14, py + 42, pw - 28);
+      ctx.fillText(`${Math.ceil(t.hp)} hp · food ${Math.round(t.food ?? 0)} · ${t.role || 'player'} · ${state}` + (at ? ` · 💪${at.str} 🧱${at.grit} 🧠${at.wit}${at.pts ? ' · ' + at.pts + ' pts' : ''}` : ''), px + 14, py + 42, pw - 28);
       list.forEach((it, i) => {
         const y = py + 62 + i * 34;
         panel(ctx, px + 8, y, pw - 16, 30, i === s.cur ? '#34406e' : '#161a2e');
