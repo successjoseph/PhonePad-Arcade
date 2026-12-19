@@ -372,10 +372,18 @@ GAMES.push({
     const onShift = (pc) => !pc.sh || pc.sh === 'both' || pc.sh === shiftNow();
     const overlapSh = (a = 'both', b = 'both') => a === 'both' || b === 'both' || a === b;
     const groupOf = (kind) => (kind === 'bed' ? 'bed' : 'work');
-    const mineOf = (key, kind) => items(kind).filter((s) => s.pc.w === key);
+    const farmOf = (s) => { // planters touching, or one empty block apart in a line, form one farm
+      const all = items('plot').filter((q) => q.lv === s.lv), seen = new Set([s]), todo = [s];
+      while (todo.length) { const c = todo.pop(); for (const q of all) { if (seen.has(q)) continue; const dx = Math.abs((q.i % W) - (c.i % W)), dy = Math.abs(Math.floor(q.i / W) - Math.floor(c.i / W)); if (Math.max(dx, dy) <= 1 || ((dx === 0 || dy === 0) && dx + dy === 2)) { seen.add(q); todo.push(q); } } }
+      return [...seen];
+    };
+    const plotW = (s) => farmOf(s).map((q) => q.pc.w).find(Boolean);
+    const mineOf = (key, kind) => items(kind).filter((s) => (kind === 'plot' ? plotW(s) : s.pc.w) === key);
     const postNow = (e) => mineOf(e.key, 'post').find((s) => onShift(s.pc)) || null;
-    function busyAt(key, exclPc, shift, group) { // is this bot already doing something at the same time?
-      for (const kind of Object.keys(ITEM_KINDS)) if (groupOf(kind) === group) for (const s of items(kind)) if (s.pc !== exclPc && s.pc.w === key && overlapSh(s.pc.sh, shift)) return s;
+    function busyAt(key, exclPc, shift, group) {
+      const skip = new Set(exclPc ? [exclPc] : []);
+      const me = exclPc && items('plot').find((z) => z.pc === exclPc); if (me) for (const q of farmOf(me)) skip.add(q.pc); // is this bot already doing something at the same time?
+      for (const kind of Object.keys(ITEM_KINDS)) if (groupOf(kind) === group) for (const s of items(kind)) if (!skip.has(s.pc) && s.pc.w === key && overlapSh(s.pc.sh, shift)) return s;
       return null;
     }
     function refreshHomed(key) {
@@ -385,9 +393,24 @@ GAMES.push({
       b.autoHome = mine.length > 0;
     }
     function assignTo(s, key) {
-      const old = s.pc.w; s.pc.w = key || undefined;
-      if (old) refreshHomed(old);
-      if (key) refreshHomed(key);
+      for (const q of s.kind === 'plot' ? farmOf(s) : [s]) {
+        const old = q.pc.w; q.pc.w = key || undefined;
+        if (old) { forgetPost(old, q); refreshHomed(old); }
+        if (key) { rememberPost(key, q); refreshHomed(key); }
+      }
+    }
+    // A guard remembers its post: if it is destroyed and built again, it is his again.
+    function rememberPost(key, s) {
+      if (s.kind !== 'post' || !clan[key]) return;
+      const c = clan[key], list = (c.posts = (c.posts || []).filter((m) => !(m.i === s.i && m.lv === s.lv)));
+      list.push({ i: s.i, lv: s.lv, name: s.pc.name, sh: s.pc.sh, rad: s.pc.rad, tier: s.pc.tier });
+    }
+    function forgetPost(key, s) { if (s.kind === 'post' && clan[key]?.posts) clan[key].posts = clan[key].posts.filter((m) => !(m.i === s.i && m.lv === s.lv)); }
+    function reclaimPosts() {
+      for (const [key, c] of Object.entries(clan)) for (const m of c.posts || []) {
+        const s = items('post').find((q) => q.i === m.i && q.lv === m.lv);
+        if (s && !s.pc.w && heroes.get(key)) { Object.assign(s.pc, { name: m.name, sh: m.sh, rad: m.rad, tier: m.tier }); assignTo(s, key); hub.tellAll(`${heroes.get(key).p.label} is back on its rebuilt post`); }
+      }
     }
     const cyc = (arr, cur, d) => arr[(Math.max(0, arr.indexOf(cur)) + d + arr.length) % arr.length];
     const itemRef = (ref) => (ref && ITEM_KINDS[ref.kind] ? items(ref.kind).find((x) => x.i === ref.i && x.lv === (ref.lv || 0)) : null);
@@ -403,7 +426,7 @@ GAMES.push({
     }
     function itemCard(ref) {
       const s = itemRef(ref); if (!s) return null;
-      const pc = s.pc, kind = ref.kind, w = pc.w ? heroes.get(pc.w) : null, rows = [{ k: 'name', label: 'Name', val: nameOf(s) }];
+      const pc = s.pc, kind = ref.kind, ww = kind === 'plot' ? plotW(s) : pc.w, w = ww ? heroes.get(ww) : null, rows = [{ k: 'name', label: 'Name', val: nameOf(s) }];
       const wl = { post: 'Guard / archer', cook: 'Cook', plot: 'Farmer', bed: 'Belongs to' }[kind];
       if (wl) rows.push({ k: 'w', label: wl, val: w ? w.p.label : kind === 'bed' ? 'first come' : 'none' });
       if (kind === 'post') rows.push({ k: 'sh', label: 'Manned', val: SHIFT_TXT[pc.sh || 'both'] }, { k: 'rad', label: 'Watch radius', val: (pc.rad || 10) + ' tiles' + (pc.tier === 2 ? ' +4' : '') }, { k: 'up', label: 'Upgrade', val: pc.tier === 2 ? 'watchtower' : '10🪵 10🪨 → tower' });
@@ -446,13 +469,15 @@ GAMES.push({
         if (clash) { hub.tell(p.id, `${heroes.get(pc.w).p.label} is also on ${nameOf(clash)} then`); return {}; }
         pc.sh = nx;
       } else if (row === 'w') {
-        const keys = workerKeys(kind, s), key = cyc(keys, pc.w || null, d);
+        const keys = workerKeys(kind, s), key = cyc(keys, (kind === 'plot' ? plotW(s) : pc.w) || null, d);
         if (key) {
           const clash = busyAt(key, pc, kind === 'bed' ? 'both' : pc.sh || 'both', groupOf(kind));
           if (clash) return { conflict: { key, label: heroes.get(key).p.label, at: nameOf(clash), when: SHIFT_TXT[clash.pc.sh || 'both'] } };
         }
         assignTo(s, key);
       }
+      if (kind === 'post' && pc.w) rememberPost(pc.w, s);
+      if (kind === 'plot' && row === 'crop') for (const q of farmOf(s)) q.pc.crop = pc.crop;
       buildRev++; save(); return {};
     }
     function itemTransfer(p, ref, key) {
@@ -506,7 +531,7 @@ GAMES.push({
           const n = +String(p.id).replace(/\D/g, '') || botIdx + 1;
           const lf = clan[key] || (clan[key] = { n, g: n % 2 ? 'm' : 'f', role: BOT_ROLES[(n - 1) % BOT_ROLES.length], banished: false, camp: null, preg: 0 });
           if (!lf.attr) lf.attr = rollAttr(lf.role);
-          if (lf.pts === undefined) lf.pts = 2;
+          if (!lf.ptsDays) lf.ptsDays = Array(lf.pts ?? 2).fill(dayNum());
           Object.assign(e, { homed: !!lf.homed, autoHome: !!lf.autoHome, kidUntil: lf.kid || 0, stay: !!lf.stay, follow: lf.follow || null, home: lf.home || null, role: lf.role, gender: lf.g, banished: !!lf.banished, camp: lf.camp || null, preg: lf.preg || 0 });
           if (lf.inv) e.inv = { ...lf.inv };
         }
@@ -792,7 +817,7 @@ GAMES.push({
     }
     function farm(e, lead, walkTo, hold, list) { // farmers pick ripe planters
       if (e.role !== 'farmer') return false;
-      const t = stations('plot').filter((q) => !q.lv && ripe(q.i) && (!pieceOf(q, 'plot')?.w || pieceOf(q, 'plot').w === e.key) && dist(q, lead) < 30).sort((a, b) => dist(a, e) - dist(b, e))[0];
+      const t = items('plot').filter((q) => !q.lv && ripe(q.i) && (!plotW(q) || plotW(q) === e.key) && dist(q, lead) < 30).sort((a, b) => dist(a, e) - dist(b, e))[0];
       if (!t) return false;
       if (dist(t, e) < 1.5) { e.aim = Math.atan2(t.y - e.y, t.x - e.x); if (e.cool <= 0 || e.cool === undefined) harvest(e, t.i, list); hold(); return true; }
       const found = search(e, (i) => (i !== t.i && dist(centreOf(i), t) < 1.2 ? i : null), 3000);
@@ -1727,12 +1752,23 @@ GAMES.push({
       }
     }
     function newDawn(list) { // by chance, a bot takes up a different job
-      for (const e of list) if (e.p.bot && clan[e.key]) clan[e.key].pts = Math.min(9, (clan[e.key].pts || 0) + 1); // a point to spend each dawn
+      for (const e of list) { // a point to spend each dawn; one left unspent for 10 days is spent by the bot itself, for good
+        const c = e.p.bot && clan[e.key]; if (!c?.attr) continue;
+        (c.ptsDays = c.ptsDays || []).push(dayNum());
+        while (c.ptsDays.length && dayNum() - c.ptsDays[0] >= 10) {
+          c.ptsDays.shift();
+          const open = Object.keys(c.attr).filter((k) => c.attr[k] < 6); if (!open.length) continue;
+          const main = ATTR_MAIN[e.role], k = main && open.includes(main) && Math.random() < 0.6 ? main : Kit.pick(open);
+          c.attr[k]++; hub.tellAll(`${e.p.label} put a point into ${k} by itself`);
+        }
+        c.pts = c.ptsDays.length;
+      }
       for (const e of list) if (e.p.bot && !e.banished && Math.random() < 0.12) { e.role = Kit.pick(ALL_ROLES); e.job = null; }
     }
     let clanIn = 0;
     function clanTick(list, dt) {
       if ((clanIn -= dt) > 0) return; clanIn = 1;
+      reclaimPosts();
       for (const e of list) if (e.p.bot && e.preg > 0 && !e.banished && (e.preg -= 1) <= 0) { e.preg = 0; giveBirth(e); }
       const deer = mobs.filter((m) => m.kind === 'deer');
       for (const m of deer) if (m.breed > 0) m.breed -= 1;
@@ -1801,7 +1837,7 @@ GAMES.push({
         const r = what.slice(5); if (!ALL_ROLES.includes(r)) return false;
         b.role = r; b.job = null; hub.tell(p.id, `${b.p.label} is now a ${r}`);
       }
-      else if (what.startsWith('attr:')) { const k = what.slice(5), c = clan[b.key]; if (!c?.attr || !(k in c.attr) || !(c.pts > 0) || c.attr[k] >= 6) return false; c.attr[k]++; c.pts--; hub.tell(p.id, `${b.p.label}: ${k} is now ${c.attr[k]}`); }
+      else if (what.startsWith('attr:')) { const k = what.slice(5), c = clan[b.key]; if (!c?.attr || !(k in c.attr) || !(c.ptsDays?.length > 0) || c.attr[k] >= 6) return false; c.attr[k]++; c.ptsDays.shift(); c.pts = c.ptsDays.length; hub.tell(p.id, `${b.p.label}: ${k} is now ${c.attr[k]}`); }
       else if (what === 'follow') { b.follow = e.key; b.stay = false; b.homed = false; b.job = null; hub.tell(p.id, `${b.p.label} follows you`); }
       else if (what === 'free') { b.follow = null; b.stay = false; b.homed = false; b.job = null; hub.tell(p.id, `${b.p.label} stays with whoever is nearest`); }
       else if (what === 'here') { b.follow = null; b.stay = false; b.homed = true; b.autoHome = false; b.job = null; b.home = { x: e.x, y: e.y }; hub.tell(p.id, `${b.p.label} will work around here`); }
@@ -2358,7 +2394,7 @@ GAMES.push({
       }
     }
     return {
-      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, attrOf: (key) => (clan[key]?.attr ? { ...clan[key].attr, pts: clan[key].pts || 0 } : null), itemLooked, itemCard, itemAdjust, itemTransfer, banishBot, banPlayer, demolishAll, setFly, migrateAction,
+      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, attrOf: (key) => (clan[key]?.attr ? { ...clan[key].attr, pts: clan[key].ptsDays?.length || 0 } : null), itemLooked, itemCard, itemAdjust, itemTransfer, banishBot, banPlayer, demolishAll, setFly, migrateAction,
       get ended() { return false; }, endText: '', next() {},
       destroy() { for (const t of pendingTimers) clearTimeout(t); pendingTimers.clear(); save(true); if (typeof removeEventListener === 'function') removeEventListener('beforeunload', onUnload); },
       // Read-only look at the world, for the 3D view.

@@ -378,7 +378,7 @@ test('planters ripen, you can pick them, and a farmer bot picks them too', async
   for (let k = 0; k < 200; k++) { base.update(1); h.hp = 10; h.food = 10; h.thirst = 10; b.hp = 10; b.food = 10; b.thirst = 10; }
   assert.ok(a.top.g >= 1, 'ripe after about three minutes: ' + a.top.g.toFixed(2));
   Object.assign(h, { x: tx - 0.6, y: ty + 0.5, sel: 'hand' });
-  h.inv.veg = 0; h.cool = 0;
+  base.view().mobs.length = 0; for (let dx = -2; dx <= 2; dx++) for (let dy = -1; dy <= 1; dy++) base.view().nodeT[(ty + dy) * W + tx + dx] = 0; h.inv.veg = 0; h.cool = 0;
   host.input = { x: 0, y: 0, x2: 1, y2: 0 };
   for (let k = 0; k < 10 && !(h.inv.veg > 0); k++) { base.update(0.1); Object.assign(h, { x: tx - 0.6, y: ty + 0.5 }); }
   assert.ok(h.inv.veg >= 3, 'picked vegetables ' + JSON.stringify([h.x, h.y, h.cool, h.dead, h.sleeping, h.lv, a.top.g, h.aim, base.view().mobs.length]));
@@ -455,4 +455,34 @@ test('guards mend armour at a workbench, hunters shoot from range, points raise 
   const w = base.view().mobs[base.view().mobs.length - 1];
   for (let k = 0; k < 40 && w.hp >= 6; k++) { base.update(0.1); h.hp = 10; hu.hp = 10; hu.food = 10; hu.thirst = 10; }
   assert.ok(w.hp < 6 || !base.view().mobs.includes(w), 'the hunter hurt the wolf ' + JSON.stringify([hu.x, hu.y, hu.sleeping, hu.resting, hu.dead, hu.cool, w.x, w.y, w.hp]));
+});
+
+test('planters form farms, bots spend old points themselves, and a guard reclaims a rebuilt post', async () => {
+  const { base, host } = envWithBots(3);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W;
+  const put = (x, y, top) => { const i = y * W + x; v.builds.set(i, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top }); return i; };
+  const bx = Math.floor(h.x), by = Math.floor(h.y);
+  const a = put(bx + 3, by, { k: 'plot', hp: 8, dir: 0, g: 0 }), b = put(bx + 4, by, { k: 'plot', hp: 8, dir: 0, g: 0 }), c = put(bx + 6, by, { k: 'plot', hp: 8, dir: 0, g: 0 }), far = put(bx + 3, by + 6, { k: 'plot', hp: 8, dir: 0, g: 0 });
+  v.heroes.get('#b1').role = 'farmer';
+  base.itemAdjust(host, { kind: 'plot', i: a, lv: 0 }, 'w', 1);
+  const wk = v.builds.get(a).top.w; assert.ok(wk);
+  assert.equal(v.builds.get(b).top.w, wk, 'touching planter joins the farm');
+  assert.equal(v.builds.get(c).top.w, wk, 'one empty block apart is still the same farm');
+  assert.ok(!v.builds.get(far).top.w, 'a distant planter is a separate farm');
+  // guard remembers its post
+  v.heroes.get('#b2').role = 'guard';
+  const post = put(bx - 3, by, { k: 'post', hp: 8, dir: 0 }), ref = { kind: 'post', i: post, lv: 0 };
+  base.itemAdjust(host, ref, 'w', 1); const g = v.builds.get(post).top.w; assert.ok(g);
+  base.itemAdjust(host, ref, 'rad', 1);
+  v.builds.delete(post);
+  for (let k = 0; k < 3; k++) { base.update(1); h.hp = 10; h.food = 10; h.thirst = 10; }
+  put(bx - 3, by, { k: 'post', hp: 8, dir: 0 });
+  for (let k = 0; k < 3; k++) { base.update(1); h.hp = 10; h.food = 10; h.thirst = 10; }
+  assert.equal(v.builds.get(post).top.w, g, 'the guard has its rebuilt post back');
+  assert.equal(v.builds.get(post).top.rad, 14, 'with its old settings');
+  // unspent points get spent by the bots after 10 days
+  const sum = (k) => { const x = base.attrOf(k); return x.str + x.grit + x.wit; }, s0 = sum('#b3'), p0 = base.attrOf('#b3').pts;
+  for (let k = 0; k < 12 * 420; k++) { base.update(1); h.hp = 10; h.food = 10; h.thirst = 10; for (const q of ['#b1', '#b2', '#b3']) { const bb = v.heroes.get(q); bb.hp = 10; bb.food = 10; bb.thirst = 10; bb.dead = 0; } }
+  assert.ok(sum('#b3') > s0, 'points were spent by the bot: ' + s0 + ' -> ' + sum('#b3') + ' (had ' + p0 + ')');
 });
