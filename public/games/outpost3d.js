@@ -79,7 +79,7 @@ GAMES.push({
     // The bag sorts everything into tabs by what it is, so new items find their own place.
     const TABS = ['Tools', 'Build', 'Food']; // the chest has its own page: stand next to it and press OPEN
     const tabOf = (it) => (!it ? 1 : it.build ? 1 : it.food || it.heal ? 2 : 0);
-    const curList = (v, e, s) => bagList(v, e, s.chestMode ? 'chest' : s.tab);
+    const curList = (v, e, s) => s.chestMode === 'craft' ? v.kitFor(e).craft.map((c, i) => ({ ...c, kind: 'make', i })) : bagList(v, e, s.chestMode ? 'chest' : s.tab); // 'craft': the workbench list, everything you can make here
     function bagList(v, e, tab) {
       if (tab === 'chest') { // the chest next to you: what is in it, then what you carry
         const c = base.chestFor(e.p), out = [];
@@ -142,7 +142,7 @@ GAMES.push({
       const s = st(p);
       if (s.design && which !== 'design' && s.prevSel) { const he = heroOf(base.view(), p); if (he) he.sel = s.prevSel; }
       if (which !== 'design') s.prevSel = null;
-      s.mopen = []; s.wheel = which === 'wheel'; s.piece = false; s.tabRow = false; s.chestMode = false; s.orders = which === 'orders'; s.clan = which === 'clan'; s.bag = which === 'bag'; s.design = which === 'design'; s.map = which === 'map'; s.use = false; s.cur = 0; s.sure = false; s.row = 0;
+      s.mopen = []; s.wheel = which === 'wheel'; s.piece = false; s.tabRow = false; s.chestMode = false; s.orders = which === 'orders'; s.clan = which === 'clan'; s.bag = which === 'bag'; s.design = which === 'design'; s.demo = false; s.map = which === 'map'; s.use = false; s.cur = 0; s.sure = false; s.row = 0;
       hub.send(p.id, { t: 'mode', menu: which, brush: s.brush, view: s.view });
     }
     const brushesOf = (v) => Object.entries(v.PIECES || {}).map(([k, p]) => [k, p.icon, p.c2, p.cat, p]);
@@ -176,7 +176,7 @@ GAMES.push({
         if (s.tabRow && !s.chestMode) primary = { id: 'enter', label: 'NEXT' };
         return { t: 'ctx', mode: 'bag', primary, secondary, chest, qty: s.qty };
       }
-      if (s.design) return { t: 'ctx', mode: 'design', primary: { id: 'enter', label: 'PLACE' }, secondary: null };
+      if (s.design) return { t: 'ctx', mode: 'design', primary: { id: 'enter', label: s.demo ? 'DEMOLISH' : 'PLACE' }, secondary: null, demo: !!s.demo };
       const it = v.ITEMS[e.sel] || v.ITEMS.hand;
       const stL = base.stationLooked(e, yawOf(e.p));
       let primary = { id: 'use', label: lookingAtChest(e, e.p) ? 'OPEN' : stL ? stL.label : it.build ? 'BUILD' : it.food ? 'EAT' : it.heal ? 'HEAL' : it.dmg > 1 ? 'ATTACK' : 'USE', icon: it.icon };
@@ -193,7 +193,9 @@ GAMES.push({
       if (b.startsWith('m:')) { if (e) menuTap(p, s, v, e, b.slice(2)); return true; }
       if ((b === 'mback' || b === 'exit') && s.mopen.length && !s.bag && !s.map && !s.orders && !s.wheel && !s.clan) { s.mopen.pop(); return true; }
       if (b === 'usedown' && e && !s.bag && !s.design && !s.orders && !s.wheel && !s.map && !s.clan && lookingAtChest(e, p)) { menu(p, 'bag'); s.chestMode = true; return true; } // USE on a chest opens it
+      if (b === 'usedown' && e && !s.bag && !s.design && !s.orders && !s.wheel && !s.map && !s.clan && base.stationLooked(e, yawOf(p))?.kind === 'bench') { menu(p, 'bag'); s.chestMode = 'craft'; return true; } // USE on a workbench opens the craft list
       if (b === 'usedown') { if (!s.bag && !s.design && !s.orders && !s.wheel && !s.map && !s.clan) s.use = true; return true; }
+      if (b === 'demo') { if (s.design) s.demo = !s.demo; return true; } // the red X: switch between placing and demolishing
       if (b === 'bag') { menu(p, s.bag ? null : 'bag'); return true; }
       if (b === 'chest') { if (e && base.chestFor(e.p)) { menu(p, 'bag'); s.chestMode = true; } return true; }
       if (b === 'wheel') { menu(p, s.wheel ? null : 'wheel'); s.wsel = 0; return true; }
@@ -253,9 +255,8 @@ GAMES.push({
           else { s.view.x = Kit.clamp(s.view.x + ({ left: -step, right: step }[b] || 0), 0, v.W); s.view.y = Kit.clamp(s.view.y + ({ up: -step, down: step }[b] || 0), 0, v.H); }
         }
         else if (s.design) { // A places an outline where you look; the red button removes (after a confirm on the phone)
-          const g = v.ready && e ? v.ghost(e) : null;
-          if (g && b === 'enter') base.placeAt(p, g.x, g.y, g.k, g.side, g.lv, -1);
-          else if (g && b === 'demolish') base.demolishAt(p, g.x, g.y, g.slot === 'edge' ? g.side : 4, g.lv);
+          if (s.demo) { const d = v.ready && e ? v.demoTarget(e) : null; if (d && b === 'enter') base.demolishAt(p, d.x, d.y, d.side, d.lv); }
+          else { const g = v.ready && e ? v.ghost(e) : null; if (g && b === 'enter') base.placeAt(p, g.x, g.y, g.k, g.side, g.lv, -1); }
         }
         else if (s.orders && e && s.item) { // an item card: up/down pick a row, left/right change it, A saves (or transfers)
           const card = base.itemCard(s.item);
@@ -977,8 +978,10 @@ GAMES.push({
         if (at) { ctx.fillStyle = f.color; ctx.fillText(f.text, at.x, at.y); }
       }
       // Where you'll hit or build.
-      const g = e.dead <= 0 && !s.bag && v.ITEMS[e.sel]?.build ? v.ghost(e) : null;
-      if (g) outline(ctx, v, q, g);
+      const dt = s.design && s.demo && e.dead <= 0 ? v.demoTarget(e) : null;
+      const g = !(s.design && s.demo) && e.dead <= 0 && !s.bag && v.ITEMS[e.sel]?.build ? v.ghost(e) : null;
+      if (dt) outline(ctx, v, q, dt);
+      else if (g) outline(ctx, v, q, g);
       else if (e.dead <= 0 && !s.bag && !s.design && !e.fly) {
         const tx = e.x + Math.cos(e.aim) * 1.8, ty = e.y + Math.sin(e.aim) * 1.8, at = project(q, tx, height(v, tx, ty) + 1, ty);
         if (at) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(at.x, at.y, 7, 0, Kit.TAU); ctx.stroke(); }
@@ -1248,7 +1251,7 @@ GAMES.push({
       panel(ctx, px, py, pw, ph, 'rgba(18,21,40,.95)');
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const tw = (pw - 20) / TABS.length;
-      if (s.chestMode) { ctx.fillStyle = '#7cf0c5'; ctx.font = 'bold 15px system-ui'; ctx.fillText('📦 Chest', px + pw / 2, py + 19); }
+      if (s.chestMode) { ctx.fillStyle = '#7cf0c5'; ctx.font = 'bold 15px system-ui'; ctx.fillText(s.chestMode === 'craft' ? '🛠️ Workbench' : '📦 Chest', px + pw / 2, py + 19); }
       else TABS.forEach((t, i) => {
         if (s.tab === i) panel(ctx, px + 10 + i * tw + 2, py + 6, tw - 4, 26, '#34406e');
         if (s.tab === i && s.tabRow) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(px + 10 + i * tw + 2, py + 6, tw - 4, 26); }

@@ -551,3 +551,19 @@ test('USE on what you face: water a planter, drink at a well, cook at a fire', a
   put({ k: 'well', hp: 16, dir: 0 }); h.cool = 0; T.use(h, list); assert.ok(h.thirst >= 9, 'drank');
   put({ k: 'fire', hp: 8, dir: 0 }); h.cool = 0; T.use(h, list); assert.equal(h.inv.cooked, 1);
 });
+
+test('demolish target: the wall you face, else the furniture, else the tile; nothing in empty ground', async () => {
+  const { base, host } = envWithBots(1);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W;
+  const bx = Math.floor(h.x), by = Math.floor(h.y), i = by * W + bx + 1;
+  v.nodeT[i] = 0; Object.assign(h, { x: bx + 0.5, y: by + 0.5, aim: 0 });
+  assert.equal(v.demoTarget(h), null);
+  v.builds.set(i, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top: { k: 'chest', hp: 8, dir: 0, inv: {} } });
+  assert.equal(v.demoTarget(h).k, 'chest');
+  base.demolishAt(host, bx + 1, by, 4, 0);
+  assert.equal(v.builds.get(i).top, undefined, 'furniture removed first');
+  assert.equal(v.demoTarget(h).slot, 'top');
+  base.demolishAt(host, bx + 1, by, 4, 0);
+  assert.equal(v.builds.get(i), undefined, 'then the tile');
+});

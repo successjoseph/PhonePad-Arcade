@@ -440,12 +440,12 @@ GAMES.push({
       return best;
     }
     // Things you work with by pressing USE while facing them: well, fire, cooking station, planter.
-    const TOUCH = { well: 'DRINK', fire: 'COOK', cook: 'COOK', plot: 'WATER' };
+    const TOUCH = { well: 'DRINK', fire: 'COOK', cook: 'COOK', plot: 'WATER', bench: 'CRAFT' };
     function stationLooked(e, yaw) {
       let best = null, bd = 1e9;
       for (const kind of Object.keys(TOUCH)) for (const s of items(kind)) {
         const dx = s.x - e.x, dy = s.y - e.y, d = Math.hypot(dx, dy);
-        if (d > 3 || d < 0.2 || s.lv !== (e.lv || 0)) continue;
+        if (d > (kind === 'bench' ? 2.5 : 3) || d < 0.2 || s.lv !== (e.lv || 0)) continue;
         if (d > 0.6 && (dx * Math.cos(yaw) + dy * Math.sin(yaw)) / d < 0.86) continue;
         if (d < bd) { bd = d; best = { i: s.i, lv: s.lv, kind, pc: s.pc }; }
       }
@@ -455,6 +455,7 @@ GAMES.push({
     function touch(e, list) { // USE on what you face: drink at a well, cook at a fire or station, water or pick a planter
       if (mobs.some((m) => m.kind !== 'deer' && dist(m, e) - m.r < 2)) return false;
       const t = stationLooked(e, e.aim || 0); if (!t) return false;
+      if (t.kind === 'bench') return false; // the pad opens the craft list
       e.cool = 0.6;
       if (t.kind === 'well') { if ((e.thirst ?? MAXTHIRST) >= MAXTHIRST - 0.5) float(e.x, e.y - 0.7, 'Not thirsty', '#9aa0c3'); else { e.thirst = MAXTHIRST; float(e.x, e.y - 0.7, '💧 Refreshed', '#4cc9f0'); } return true; }
       if (t.kind === 'plot') {
@@ -1127,6 +1128,19 @@ GAMES.push({
       save();
     }
     // Demolish what's under the cursor: an edge (side 0-3) or the middle (4): built (half back) or just an outline.
+    // What the demolish button would remove: the wall on the side you face, else the furniture on the tile, else the tile itself (built or just an outline).
+    function demoTarget(e) {
+      if (!ready) return null;
+      const t = aimTile(e, 1.3); if (!inMap(t.x, t.y)) return null;
+      const i = idx(t.x, t.y), lv = e.lv || 0, side = sideFacing(e), b = builds.get(i), ld = levelData(b, lv), plan = housePlan();
+      const ph = (fn) => plan.find((q) => q.i === i && q.lv === lv && fn(q));
+      const edge = ld?.edges?.[side] || ph((q) => q.slot === 'edge' && q.side === side);
+      if (edge) return { x: t.x, y: t.y, k: edge.k, slot: 'edge', side, lv, level: Math.max(0, (edge.n || 1) - 1), ok: false, built: !!ld?.edges?.[side] };
+      const top = ld?.top || ph((q) => q.slot === 'top');
+      if (top) return { x: t.x, y: t.y, k: top.k, slot: 'top', side: 4, lv, level: 0, ok: false, built: !!ld?.top };
+      const whole = lv === 0 ? b : ld; if (whole) return { x: t.x, y: t.y, k: whole.k, slot: 'top', side: 4, lv, level: 0, ok: false, built: true };
+      return null;
+    }
     function demolishAt(p, x, y, side = 4, lv = 0) {
       const e = [...heroes.values()].find((h) => h.p === p);
       if (!ready || !e || !inMap(x, y)) return;
@@ -2518,7 +2532,7 @@ GAMES.push({
       destroy() { for (const t of pendingTimers) clearTimeout(t); pendingTimers.clear(); save(true); if (typeof removeEventListener === 'function') removeEventListener('beforeunload', onUnload); },
       // Read-only look at the world, for the 3D view.
       view: () => ({ ready, seed, W, H, WALL_H, terrain, nodeT, builds, mobs, heroes, bags, floaters, banner, PIECES, ITEMS, BUILD, MAXHP, MAXFOOD, MAXTHIRST,
-        weather, buildRev, day: dayNum(), clock: clock(), dark: darkness(), present: ready ? present() : [], ghost, kitFor, house: ready ? missing() : [], doorOpen, stock,
+        weather, buildRev, day: dayNum(), clock: clock(), dark: darkness(), present: ready ? present() : [], ghost, kitFor, house: ready ? missing() : [], doorOpen, stock, demoTarget,
         unsupported: unsupportedList, migrateMode }),
       _debug: () => ({
         day: dayNum(), clock: Math.round(clock()), mobs: mobs.map((m) => m.kind).join(','), builds: builds.size, changed: changed.size, bags: bags.length,

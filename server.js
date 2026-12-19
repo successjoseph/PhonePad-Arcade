@@ -258,7 +258,7 @@ function onPad(conn, id) {
         if (!m.cfg) delete acc.pad;
         else {
           const f01 = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) || 0)), out = {};
-          for (const k of ['move', 'A', 'B', 'hot', 'bFly', 'bBag', 'bBuild', 'bMap', 'bClan']) if (m.cfg[k]) out[k] = { x: f01(m.cfg[k].x, 0, 1), y: f01(m.cfg[k].y, 0, 1), s: f01(m.cfg[k].s, 0.05, 0.8) };
+          for (const k of ['move', 'A', 'B', 'hot', 'bFly', 'bBag', 'bBuild', 'bMap', 'bClan', 'bDemo']) if (m.cfg[k]) out[k] = { x: f01(m.cfg[k].x, 0, 1), y: f01(m.cfg[k].y, 0, 1), s: f01(m.cfg[k].s, 0.05, 0.8) };
           acc.pad = out;
         }
         saveAccounts();
