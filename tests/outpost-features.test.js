@@ -440,7 +440,11 @@ test('guards mend armour at a workbench, hunters shoot from range, points raise 
   assert.equal(g.arm, 20, 'the guard repaired its armour'); assert.equal(st.metal, 7);
   // attribute points
   const before = base.attrOf('#b1'); assert.ok(before.pts > 0);
-  assert.equal(base.orderBot(host, '#b1', 'attr:str'), true); assert.equal(base.attrOf('#b1').str, before.str + 1); assert.equal(base.attrOf('#b1').pts, before.pts - 1);
+  base.botOpen('#b1'); base.botAdjust(host, '#b1', 'str', 1); assert.equal(base.attrOf('#b1').str, before.str + 1); assert.equal(base.attrOf('#b1').pts, before.pts - 1);
+  base.botAdjust(host, '#b1', 'str', -1); assert.equal(base.attrOf('#b1').str, before.str, 'a point can be taken back until the card is closed'); assert.equal(base.attrOf('#b1').pts, before.pts);
+  base.botAdjust(host, '#b1', 'agi', -1); assert.equal(base.attrOf('#b1').agi, before.agi, 'only points given in this card can be taken back');
+  base.botAdjust(host, '#b1', 'str', 1); base.botOpen('#b1'); base.botAdjust(host, '#b1', 'str', -1); assert.equal(base.attrOf('#b1').str, before.str + 1, 'once the card is closed it is permanent');
+  const card = base.botCard(host, '#b1'); assert.ok(card.rank >= 1 && card.lv > 0);
   // post upgrade needs materials and admits hunters
   const post = put(bx - 3, by, { k: 'post', hp: 8, dir: 0 }), ref = { kind: 'post', i: post, lv: 0 };
   st.wood = 0; base.itemAdjust(host, ref, 'up', 1); assert.ok(!v.builds.get(post).top.tier, 'no materials, no upgrade');
@@ -482,7 +486,7 @@ test('planters form farms, bots spend old points themselves, and a guard reclaim
   assert.equal(v.builds.get(post).top.w, g, 'the guard has its rebuilt post back');
   assert.equal(v.builds.get(post).top.rad, 14, 'with its old settings');
   // unspent points get spent by the bots after 10 days
-  const sum = (k) => { const x = base.attrOf(k); return x.str + x.grit + x.wit; }, s0 = sum('#b3'), p0 = base.attrOf('#b3').pts;
+  const sum = (k) => { const x = base.attrOf(k); return x.str + x.agi + x.end + x.wit + x.lck; }, s0 = sum('#b3'), p0 = base.attrOf('#b3').pts;
   for (let k = 0; k < 12 * 420; k++) { base.update(1); h.hp = 10; h.food = 10; h.thirst = 10; for (const q of ['#b1', '#b2', '#b3']) { const bb = v.heroes.get(q); bb.hp = 10; bb.food = 10; bb.thirst = 10; bb.dead = 0; } }
   assert.ok(sum('#b3') > s0, 'points were spent by the bot: ' + s0 + ' -> ' + sum('#b3') + ' (had ' + p0 + ')');
 });

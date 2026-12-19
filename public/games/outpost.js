@@ -136,17 +136,19 @@ GAMES.push({
     let saveIn = SAVE_EVERY, savedAt = -1, saving = false, spawnIn = 1, regrowIn = 5, kitIn = 0, lastPhase = '', banner = null;
     let weather = 'clear', weatherIn = 120;
     const BOT_ROLES = ['builder', 'lumberjack', 'miner', 'farmer', 'guard', 'guard', 'lumberjack', 'miner'];
-    const ATTR_MAIN = { guard: 'str', hunter: 'str', miner: 'grit', lumberjack: 'grit', cook: 'wit', builder: 'wit', farmer: 'wit' };
+    const ATTRS = ['str', 'agi', 'end', 'wit', 'lck'], ATTR_CAP = 10;
+    const ATTR_MAIN = { guard: 'str', hunter: 'agi', miner: 'end', lumberjack: 'str', cook: 'wit', builder: 'wit', farmer: 'lck' };
+    const ROLE_FIT = { builder: { wit: 2, str: 1 }, guard: { str: 2, end: 1 }, hunter: { agi: 2, lck: 1 }, cook: { wit: 2, lck: 1 }, farmer: { wit: 1, lck: 2 }, lumberjack: { str: 2, end: 1 }, miner: { str: 1, end: 2 } };
+    const fitList = (a) => Object.entries(ROLE_FIT).map(([r, d]) => [r, Object.entries(d).reduce((t, [k, w]) => t + (a[k] || 0) * w, 0)]).sort((x, y) => y[1] - x[1]);
     function rollAttr(role, from) { // luck of the draw at birth, leaning toward a parent's strengths
-      const a = { str: 0, grit: 0, wit: 0 };
-      for (const k of Object.keys(a)) a[k] = Kit.clamp(Math.round((from ? from[k] * 0.5 : 0) + Math.random() * (from ? 4 : 5)), 0, 6);
-      if (role && ATTR_MAIN[role]) a[ATTR_MAIN[role]] = Math.min(6, a[ATTR_MAIN[role]] + 2);
+      const a = {};
+      for (const k of ATTRS) a[k] = Kit.clamp(Math.round((from ? (from[k] || 0) * 0.5 : 0) + Math.random() * (from ? 4 : 5)), 0, ATTR_CAP);
+      if (role && ATTR_MAIN[role]) a[ATTR_MAIN[role]] = Math.min(ATTR_CAP, a[ATTR_MAIN[role]] + 2);
       return a;
     }
     function roleFromAttr(a, parentRole) {
       if (parentRole && Math.random() < 0.4) return parentRole;
-      const top = Object.keys(a).sort((x, y) => a[y] - a[x])[0];
-      return Kit.pick({ str: ['guard', 'hunter'], grit: ['miner', 'lumberjack'], wit: ['cook', 'builder', 'farmer'] }[top]);
+      return fitList(a)[0][0];
     }
     const ALL_ROLES = ['builder', 'lumberjack', 'miner', 'farmer', 'guard', 'hunter', 'cook'];
     const CLAN_MAX = 16, BOT_PAL = ['#cfd3e6', '#a3b1ff', '#ffb4a2', '#b5e48c', '#f9c74f', '#90e0ef', '#e0aaff', '#ffd6a5'];
@@ -531,6 +533,8 @@ GAMES.push({
           const n = +String(p.id).replace(/\D/g, '') || botIdx + 1;
           const lf = clan[key] || (clan[key] = { n, g: n % 2 ? 'm' : 'f', role: BOT_ROLES[(n - 1) % BOT_ROLES.length], banished: false, camp: null, preg: 0 });
           if (!lf.attr) lf.attr = rollAttr(lf.role);
+          if ('grit' in lf.attr) { lf.attr.end = lf.attr.grit; delete lf.attr.grit; }
+          for (const k of ATTRS) if (lf.attr[k] === undefined) lf.attr[k] = Kit.clamp(Math.round(Math.random() * 4), 0, ATTR_CAP);
           if (!lf.ptsDays) lf.ptsDays = Array(lf.pts ?? 2).fill(dayNum());
           Object.assign(e, { homed: !!lf.homed, autoHome: !!lf.autoHome, kidUntil: lf.kid || 0, stay: !!lf.stay, follow: lf.follow || null, home: lf.home || null, role: lf.role, gender: lf.g, banished: !!lf.banished, camp: lf.camp || null, preg: lf.preg || 0 });
           if (lf.inv) e.inv = { ...lf.inv };
@@ -626,6 +630,7 @@ GAMES.push({
 
     // Half of what bots collect goes to the host, half into the bots' own stock (which they build with).
     function share(e, got, list) {
+      const lck = clan[e.key]?.attr?.lck || 0; if (lck && Math.random() < lck * 0.04) got = got.map(([k, n]) => [k, n * 2]); // luck: a double haul now and then
       if (e.banished) { for (const [k, n] of got) give(e, k, n); return; } // a camp bot keeps what it finds
       const to = botOwner(e, list);
       for (const [k, n] of got) for (let u = 0; u < n; u++) {
@@ -1468,7 +1473,7 @@ GAMES.push({
             if (piece.slot !== 'edge' && !targetLv) { nodeT[piece.i] = 0; nodeA[piece.i] = 0; changed.add(piece.i); }
             for (const [k, n] of Object.entries(BUILD[piece.k].cost)) stock[k] -= n;
             if (!addPiece(piece.i, piece.k, piece.side, piece.slot === 'tile', targetLv, piece.dir || 0, piece.own)) { e.skip.set(piece.key, time + 20); e.job = null; return; }
-            e.cool = 1.2; e.swing = 0.18; e.job = null;
+            e.cool = 1.2 * (e.role === 'builder' ? 0.7 : 1) * (1 - 0.03 * (clan[e.key]?.attr?.wit || 0)); e.swing = 0.18; e.job = null;
             float(c.x, c.y - 0.5, `${e.p.label} built ${ITEMS[piece.k].icon}`, '#d6ffe9');
             if (!missing().length) hub.tellAll('The building is finished!');
           }
@@ -1540,7 +1545,7 @@ GAMES.push({
         const type = nodeT[job];
         e.sel = toolFor(type); face(centreOf(job));
         hold();
-        if (e.cool <= 0) { e.cool = 0.55 + BOT_SLOW; e.swing = 0.18; e.jobAt = time; gather(e, job, ITEMS[e.sel], list); if (!nodeT[job]) e.job = null; }
+        if (e.cool <= 0) { e.cool = (0.55 + BOT_SLOW) * (e.role === 'lumberjack' || e.role === 'miner' ? 0.7 : 1); e.swing = 0.18; e.jobAt = time; gather(e, job, ITEMS[e.sel], list); if (!nodeT[job]) e.job = null; }
         return;
       }
       let found = job != null ? search(e, (i) => (neighbours4(job).includes(i) ? job : null), e.hunting ? 7000 : 1400) : null;
@@ -1588,7 +1593,7 @@ GAMES.push({
     }
     function shoot(e, m, list) { // hunters are archers
       if (e.cool > 0) return;
-      e.cool = 1.3 + BOT_SLOW; e.swing = 0.18; e.aim = Math.atan2(m.y - e.y, m.x - e.x);
+      e.cool = (1.3 + BOT_SLOW) * (1 - 0.04 * (clan[e.key]?.attr?.agi || 0)); e.swing = 0.18; e.aim = Math.atan2(m.y - e.y, m.x - e.x);
       float((e.x + m.x) / 2, (e.y + m.y) / 2, '➶', '#e8d8a8');
       hitMob(m, BOT_DMG + 1 + Math.floor((clan[e.key]?.attr?.str || 0) / 3), e, list);
     }
@@ -1710,7 +1715,7 @@ GAMES.push({
         if (found) {
           if (neighbours4(found.hit).includes(tileOf(e))) {
             e.job = found.hit; e.sel = toolFor(nodeT[found.hit]); face(centreOf(found.hit)); hold();
-            if (e.cool <= 0) { e.cool = 0.55 + BOT_SLOW; e.swing = 0.18; gather(e, found.hit, ITEMS[e.sel], list); if (!nodeT[found.hit]) e.job = null; }
+            if (e.cool <= 0) { e.cool = (0.55 + BOT_SLOW) * (e.role === 'lumberjack' || e.role === 'miner' ? 0.7 : 1); e.swing = 0.18; gather(e, found.hit, ITEMS[e.sel], list); if (!nodeT[found.hit]) e.job = null; }
           } else walkTo(found.step);
           return;
         }
@@ -1736,7 +1741,7 @@ GAMES.push({
       const n = Math.max(0, ...Object.values(clan).map((c) => c.n || 0)) + 1;
       if (Object.keys(clan).length >= CLAN_MAX || !Array.isArray(hub.bots)) return;
       clan['#b' + n] = { n, g: Math.random() < 0.5 ? 'm' : 'f', banished: false, camp: null, preg: 0, kid: dayNum() + 2 };
-      const mAttr = clan[mother.key]?.attr; clan['#b' + n].attr = rollAttr(null, mAttr); clan['#b' + n].role = roleFromAttr(clan['#b' + n].attr, mother.role);
+      const mAttr = clan[mother.key]?.attr; clan['#b' + n].attr = rollAttr(null, mAttr); clan['#b' + n].role = roleFromAttr(clan['#b' + n].attr, mother.role); clan['#b' + n].parents = [mother.p.label];
       hub.bots.push(newBotObj(n));
       float(mother.x, mother.y - 1, '👶 A baby bot!', '#ffd1e8');
       hub.tellAll(`${mother.p.label} had a child: B${n} joined the clan`);
@@ -1757,7 +1762,7 @@ GAMES.push({
         (c.ptsDays = c.ptsDays || []).push(dayNum());
         while (c.ptsDays.length && dayNum() - c.ptsDays[0] >= 10) {
           c.ptsDays.shift();
-          const open = Object.keys(c.attr).filter((k) => c.attr[k] < 6); if (!open.length) continue;
+          const open = Object.keys(c.attr).filter((k) => c.attr[k] < ATTR_CAP); if (!open.length) continue;
           const main = ATTR_MAIN[e.role], k = main && open.includes(main) && Math.random() < 0.6 ? main : Kit.pick(open);
           c.attr[k]++; hub.tellAll(`${e.p.label} put a point into ${k} by itself`);
         }
@@ -1837,13 +1842,45 @@ GAMES.push({
         const r = what.slice(5); if (!ALL_ROLES.includes(r)) return false;
         b.role = r; b.job = null; hub.tell(p.id, `${b.p.label} is now a ${r}`);
       }
-      else if (what.startsWith('attr:')) { const k = what.slice(5), c = clan[b.key]; if (!c?.attr || !(k in c.attr) || !(c.ptsDays?.length > 0) || c.attr[k] >= 6) return false; c.attr[k]++; c.ptsDays.shift(); c.pts = c.ptsDays.length; hub.tell(p.id, `${b.p.label}: ${k} is now ${c.attr[k]}`); }
       else if (what === 'follow') { b.follow = e.key; b.stay = false; b.homed = false; b.job = null; hub.tell(p.id, `${b.p.label} follows you`); }
       else if (what === 'free') { b.follow = null; b.stay = false; b.homed = false; b.job = null; hub.tell(p.id, `${b.p.label} stays with whoever is nearest`); }
       else if (what === 'here') { b.follow = null; b.stay = false; b.homed = true; b.autoHome = false; b.job = null; b.home = { x: e.x, y: e.y }; hub.tell(p.id, `${b.p.label} will work around here`); }
       else if (what === 'stay') { b.stay = true; b.job = null; hub.tell(p.id, `${b.p.label} will wait here`); }
       else return false;
       save(); return true;
+    }
+    // ---- The bot card: role, attributes, post and free time ----
+    function botCard(p, key) {
+      const b = heroes.get(key), c = clan[key]; if (!b || !c?.attr) return null;
+      const fit = fitList(c.attr), undo = c.undo || [], post = mineOf(key, 'post')[0];
+      const saved = {}; for (const k of ATTRS) saved[k] = c.attr[k] - undo.filter((u) => u.k === k).length;
+      return { key, name: b.p.label, role: b.role, attr: { ...c.attr }, saved, pts: c.ptsDays?.length || 0, lv: ATTRS.reduce((t, k) => t + c.attr[k], 0), rank: fit.findIndex((x) => x[0] === b.role) + 1, tends: fit[0][0],
+        parents: c.parents || [], hp: b.hp / MAXHP, food: (b.food ?? MAXFOOD) / MAXFOOD, thirst: (b.thirst ?? MAXTHIRST) / MAXTHIRST, post: post ? nameOf(post) : 'none',
+        follow: b.stay ? 3 : b.follow ? 0 : b.homed && !b.autoHome ? 2 : 1, state: b.dead > 0 ? 'down' : b.sleeping ? 'asleep' : b.resting ? 'resting' : b.banished ? 'in its own camp' : 'awake' };
+    }
+    function releaseWrongPosts(b) { // a bot whose role no longer fits lets go of its station
+      for (const [kind, role] of [['post', 'guard'], ['cook', 'cook'], ['plot', 'farmer']]) for (const s of mineOf(b.key, kind)) if (b.role !== role && !(kind === 'post' && b.role === 'hunter' && s.pc.tier === 2)) assignTo(s, null);
+    }
+    function botAdjust(p, key, row, d) { // returns { conflict } when a post is held by someone else (TRANSFER)
+      const b = heroes.get(key), c = clan[key], e = heroOf(p); if (!b || !c?.attr || !e) return {};
+      if (row === 'role') { const r = cyc(ALL_ROLES, b.role, d); if (orderBot(p, key, 'role:' + r)) releaseWrongPosts(b); }
+      else if (ATTRS.includes(row)) {
+        c.undo = c.undo || [];
+        if (d > 0) { if (c.ptsDays?.length && c.attr[row] < ATTR_CAP) { c.attr[row]++; c.undo.push({ k: row, day: c.ptsDays.shift() }); } }
+        else { const at = c.undo.map((u) => u.k).lastIndexOf(row); if (at >= 0) { c.attr[row]--; c.ptsDays.unshift(c.undo.splice(at, 1)[0].day); } }
+        c.pts = c.ptsDays.length;
+      } else if (row === 'post') {
+        const posts = [null, ...items('post').filter((q) => !q.lv)], cur = mineOf(key, 'post')[0] || null;
+        const next = cyc(posts, posts.find((q) => q && cur && q.i === cur.i) || null, d);
+        if (next && !(b.role === 'guard' || (b.role === 'hunter' && next.pc.tier === 2))) { hub.tell(p.id, 'Only guards stand a post (archers need a watchtower)'); return {}; }
+        if (next && next.pc.w && next.pc.w !== key && overlapSh(next.pc.sh, 'both')) return { conflict: { ref: { kind: 'post', i: next.i, lv: next.lv }, key, label: heroes.get(next.pc.w)?.p.label || 'someone', at: nameOf(next), when: 'stands there now' } };
+        for (const q of mineOf(key, 'post')) assignTo(q, null);
+        if (next) assignTo(next, key);
+      } else if (row === 'follow') {
+        const st = ['follow', 'free', 'here', 'stay'], cur = botCard(p, key).follow;
+        orderBot(p, key, st[(cur + d + 4) % 4]);
+      }
+      save(); return {};
     }
     function clanAct(p, what, id) { return what === 'bot' ? banishBot(p, id) : what === 'player' ? banPlayer(p, id) : false; }
 
@@ -2068,7 +2105,7 @@ GAMES.push({
           if (e.food <= 0 || e.thirst <= 0) { e.hp -= dt / 8; if (e.hp <= 0) die(e); }
           else if (e.food >= 5 && e.thirst >= 5 && e.hp < MAXHP) e.hp = Math.min(MAXHP, e.hp + dt / (nearFire(e, 4) ? 4 : 12));
         } else {
-          e.food = Math.max(0, (e.food ?? MAXFOOD) - dt / 60 * ({ cook: 0.7, guard: 1.25, hunter: 1.25 }[e.role] || 1) * (1.2 - 0.06 * (clan[e.key]?.attr?.grit || 0)));
+          e.food = Math.max(0, (e.food ?? MAXFOOD) - dt / 60 * ({ cook: 0.7, guard: 1.25, hunter: 1.25 }[e.role] || 1) * (1.2 - 0.05 * (clan[e.key]?.attr?.end || 0)));
           e.thirst = Math.max(0, (e.thirst ?? MAXTHIRST) - dt / 55);
           if ((e.food <= 0 || e.thirst <= 0) && e.hp > 1) e.hp = Math.max(1, e.hp - dt / 12);
           else if (e.food >= 4 && e.thirst >= 4 && e.hp < MAXHP) e.hp = Math.min(MAXHP, e.hp + dt / 10);
@@ -2394,7 +2431,7 @@ GAMES.push({
       }
     }
     return {
-      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, attrOf: (key) => (clan[key]?.attr ? { ...clan[key].attr, pts: clan[key].ptsDays?.length || 0 } : null), itemLooked, itemCard, itemAdjust, itemTransfer, banishBot, banPlayer, demolishAll, setFly, migrateAction,
+      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, botCard, botAdjust, botOpen: (key) => { if (clan[key]) clan[key].undo = []; }, attrOf: (key) => (clan[key]?.attr ? { ...clan[key].attr, pts: clan[key].ptsDays?.length || 0 } : null), itemLooked, itemCard, itemAdjust, itemTransfer, banishBot, banPlayer, demolishAll, setFly, migrateAction,
       get ended() { return false; }, endText: '', next() {},
       destroy() { for (const t of pendingTimers) clearTimeout(t); pendingTimers.clear(); save(true); if (typeof removeEventListener === 'function') removeEventListener('beforeunload', onUnload); },
       // Read-only look at the world, for the 3D view.

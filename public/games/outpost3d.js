@@ -29,7 +29,7 @@ GAMES.push({
         const s = st(p), yaw = yawOf(p), sx = p.raw?.x || 0, sy = p.raw?.y || 0;
         const fx = Math.cos(yaw), fy = Math.sin(yaw);
         saved.push([p, p.input]);
-        if (s.bag || s.map || s.orders || s.wheel) {
+        if (s.bag || s.map || s.orders || s.wheel || s.clan) {
           p.input = { x: 0, y: 0, x2: fx * 0.4, y2: fy * 0.4 };
         } else {
           const aim = s.use ? 1 : 0.4; // 0.4 only turns the character; 1 also uses what you hold
@@ -77,10 +77,9 @@ GAMES.push({
       const n = w.floaters.length; if (n > seenFloat) { const f = w.floaters[n - 1]; if (/^[+]/.test(f.text || '')) beep(660, 0.09, 'triangle', 0.05, 220); } seenFloat = n;
     }
     // The bag sorts everything into tabs by what it is, so new items find their own place.
-    const TABS = ['Tools', 'Build', 'Food', 'Materials', 'Chest', 'Clan'];
+    const TABS = ['Tools', 'Build', 'Food', 'Materials', 'Chest'];
     const tabOf = (it) => (!it ? 1 : it.build ? 1 : it.food || it.heal ? 2 : it.dmg ? 0 : 3);
     function bagList(v, e, tab) {
-      if (tab === 5) return base.clanList(e.p);
       if (tab === 4) { // the chest next to you: what is in it, then what you carry
         const c = base.chestFor(e.p), out = [];
         if (!c) return [{ kind: 'none', icon: '📦', name: 'Stand next to a chest' }];
@@ -136,6 +135,10 @@ GAMES.push({
       }
       return best;
     }
+    const BOT_ATTR = [['str', '💪', 'STR', 'hits harder'], ['agi', '🏃', 'AGI', 'shoots and works faster'], ['end', '❤️', 'END', 'hungers slower'], ['wit', '🧠', 'WIT', 'cooks, builds faster'], ['lck', '🍀', 'LCK', 'double hauls']];
+    const botRows = (e) => ['role', ...BOT_ATTR.map((a) => a[0]), 'post', 'follow', ...(e.p.id === hub.hostId ? ['banish'] : [])];
+    const ROLE_PERKS = { builder: ['Rebuilds anything missing by itself', 'Builds 30% faster'], guard: ['Stands the post you give it', 'Hungers faster'], hunter: ['Archer: shoots from range, hunts wolves', 'Sleeps mornings, out at noon', 'Hungers faster'], cook: ['Cooks the raw meat in chests', 'Hungers slower'], farmer: ['Picks and replants its farm', 'Luck doubles hauls'], lumberjack: ['Chops 30% faster'], miner: ['Mines 30% faster'] };
+    const FOLLOW_TXT = ['🤝 Follows you', '🚶 Stays with whoever is near', '📍 Works here', '✋ Waits here'];
     const ATTR_ROWS = [['str', '💪', 'Strength'], ['grit', '🧱', 'Grit'], ['wit', '🧠', 'Wit']];
     function attrRows(t) {
       const a = base.attrOf(t.key); if (!a || !(a.pts > 0)) return [];
@@ -160,7 +163,7 @@ GAMES.push({
       const s = st(p);
       if (s.design && which !== 'design' && s.prevSel) { const he = heroOf(base.view(), p); if (he) he.sel = s.prevSel; }
       if (which !== 'design') s.prevSel = null;
-      s.mopen = []; s.wheel = which === 'wheel'; s.piece = false; s.tabRow = false; s.orders = which === 'orders'; s.bag = which === 'bag'; s.design = which === 'design'; s.map = which === 'map'; s.use = false; s.cur = 0; s.sure = false; s.row = 0;
+      s.mopen = []; s.wheel = which === 'wheel'; s.piece = false; s.tabRow = false; s.orders = which === 'orders'; s.clan = which === 'clan'; s.bag = which === 'bag'; s.design = which === 'design'; s.map = which === 'map'; s.use = false; s.cur = 0; s.sure = false; s.row = 0;
       hub.send(p.id, { t: 'mode', menu: which, brush: s.brush, view: s.view });
     }
     const brushesOf = (v) => Object.entries(v.PIECES || {}).map(([k, p]) => [k, p.icon, p.c2, p.cat, p]);
@@ -180,7 +183,8 @@ GAMES.push({
       if (v.migrateMode) return { t: 'ctx', migrate: v.migrateMode, count: v.unsupported.length };
       if (s.wheel) return { t: 'ctx', mode: 'wheel', primary: { id: 'enter', label: 'OPEN' }, secondary: null };
       if (s.map) return { t: 'ctx', mode: 'map', primary: { id: 'enter', label: 'ZOOM' }, secondary: null };
-      if (s.orders) return { t: 'ctx', mode: 'bag', primary: { id: 'enter', label: s.item ? (s.pend ? 'TRANSFER' : 'DONE') : 'ORDER' }, secondary: null, chest: false, qty: s.qty };
+      if (s.clan) return { t: 'ctx', mode: 'bag', primary: { id: 'enter', label: 'OPEN' }, secondary: null, chest: false, qty: s.qty };
+      if (s.orders) return { t: 'ctx', mode: 'bag', primary: { id: 'enter', label: s.item || heroOf2(v, s.target)?.p.bot ? (s.pend ? 'TRANSFER' : 'DONE') : 'ORDER' }, secondary: null, chest: false, qty: s.qty };
       if (s.bag) {
         const list = bagList(v, e, s.tab), it = list[s.cur];
         let primary = { id: 'enter', label: 'SELECT' }, secondary = null, chest = false;
@@ -213,8 +217,8 @@ GAMES.push({
       const e = v.ready ? heroOf(v, p) : null;
       if (b === 'useup') { s.use = false; return true; }
       if (b.startsWith('m:')) { if (e) menuTap(p, s, v, e, b.slice(2)); return true; }
-      if ((b === 'mback' || b === 'exit') && s.mopen.length && !s.bag && !s.map && !s.orders && !s.wheel) { s.mopen.pop(); return true; }
-      if (b === 'usedown') { if (!s.bag && !s.design && !s.orders && !s.wheel && !s.map) s.use = true; return true; }
+      if ((b === 'mback' || b === 'exit') && s.mopen.length && !s.bag && !s.map && !s.orders && !s.wheel && !s.clan) { s.mopen.pop(); return true; }
+      if (b === 'usedown') { if (!s.bag && !s.design && !s.orders && !s.wheel && !s.map && !s.clan) s.use = true; return true; }
       if (b === 'bag') { menu(p, s.bag ? null : 'bag'); return true; }
       if (b === 'wheel') { menu(p, s.wheel ? null : 'wheel'); s.wsel = 0; return true; }
       if (b === 'piece') { if (s.design) { s.piece = !s.piece; } return true; }
@@ -222,7 +226,7 @@ GAMES.push({
       if (b === 'zoomout') { if (s.map && s.view) s.view.z = Kit.clamp(s.view.z * 1.33, 10, 130); return true; }
       if (b === 'orders') {
         const t = e && targetOf(v, e), it = !t && e ? base.itemLooked(e, yawOf(p)) : null;
-        if (t) { s.target = t.key; s.item = null; menu(p, 'orders'); } else if (it) { s.item = it; s.pend = null; s.target = null; menu(p, 'orders'); }
+        if (t) { s.target = t.key; s.item = null; s.fromClan = false; s.pend = null; if (t.p.bot) base.botOpen(t.key); menu(p, 'orders'); } else if (it) { s.item = it; s.pend = null; s.target = null; menu(p, 'orders'); }
         return true;
       }
       if (b === 'map') { // the small square button: opens and closes the big map
@@ -235,7 +239,8 @@ GAMES.push({
         if (s.design && e) { s.dirSet = false; s.gx = Math.floor(e.x); s.gy = Math.floor(e.y); s.vx = null; s.k = headingOf(p); s.dir = headingOf(p); s.lv = e.lv || 0; } // centred on you, facing up
         return true;
       }
-      if (b === 'exit') { if (s.orders && s.fromClan) { const tab = s.tab; s.fromClan = false; menu(p, 'bag'); s.tab = tab; } else menu(p, null); return true; }
+      if (b === 'exit') { if (s.orders && s.fromClan) { const c = s.clanCur; s.fromClan = false; menu(p, 'clan'); s.cur = c || 0; } else menu(p, null); return true; }
+      if (b === 'clan') { menu(p, s.clan ? null : 'clan'); return true; }
       if (b === 'qty10' || b === 'qty100' || b === 'qtyall') { s.qty = b === 'qtyall' ? 'all' : +b.slice(3); return true; }
       if (b === 'migrebuild' || b === 'migdemolish' || b === 'migskip' || b === 'migconfirm' || b === 'migback') {
         base.migrateAction(p, b.slice(3));
@@ -282,6 +287,25 @@ GAMES.push({
           else if (b === 'enter') { if (s.pend) { base.itemTransfer(p, s.item, s.pend.key); s.pend = null; } else menu(p, null); }
           else if (b === 'up' || b === 'down') { s.cur = Kit.clamp(s.cur + (b === 'down' ? 1 : -1), 0, card.rows.length - 1); s.pend = null; }
           else if (b === 'left' || b === 'right') { const r = card.rows[Kit.clamp(s.cur, 0, card.rows.length - 1)], res = base.itemAdjust(p, s.item, r.k, b === 'right' ? 1 : -1); s.pend = res.conflict || null; if (s.pend) s.pend.row = r.k; }
+        }
+        else if (s.clan && e) { // the clan page: pick a bot or player, A opens its card
+          const list = base.clanList(p);
+          if (b === 'enter') {
+            const it = list[Kit.clamp(s.cur, 0, list.length - 1)];
+            if (it && (it.what === 'bot' || heroOf2(v, it.id))) { s.clanCur = s.cur; s.target = it.id; s.item = null; s.fromClan = true; s.pend = null; base.botOpen(it.id); menu(p, 'orders'); }
+            else if (it) base.clanAct(p, it.what, it.id);
+          } else s.cur = Kit.clamp(s.cur + ({ up: -1, left: -1, down: 1, right: 1 }[b] || 0), 0, Math.max(0, list.length - 1));
+        }
+        else if (s.orders && e && heroOf2(v, s.target)?.p.bot) { // a bot's card
+          const t = heroOf2(v, s.target), card = base.botCard(p, t.key), rows = botRows(e);
+          s.cur = Kit.clamp(s.cur, 0, rows.length - 1);
+          if (!card) menu(p, null);
+          else if (b === 'enter') {
+            if (s.pend) { base.itemTransfer(p, s.pend.ref, s.pend.key); s.pend = null; }
+            else if (rows[s.cur] === 'banish') { base.clanAct(p, 'bot', t.key); menu(p, null); }
+            else onButton(p, 'exit');
+          } else if (b === 'up' || b === 'down') { s.cur = Kit.clamp(s.cur + (b === 'down' ? 1 : -1), 0, rows.length - 1); s.pend = null; }
+          else if ((b === 'left' || b === 'right') && rows[s.cur] !== 'banish') { const res = base.botAdjust(p, t.key, rows[s.cur], b === 'right' ? 1 : -1); s.pend = res.conflict || null; }
         }
         else if (s.orders && e) {
           const t = heroOf2(v, s.target), list = ordersList(v, e, t);
@@ -1025,6 +1049,7 @@ GAMES.push({
       if (!s.orders && !s.bag && !s.design) { const t = targetOf(v, e); if (t) { const at = project(q, t.x, height(v, t.x, t.y, t.lv || 0) + (t.alt || 0) + 2.3, t.y); if (at) { ctx.fillStyle = '#7cf0c5'; ctx.beginPath(); ctx.moveTo(at.x - 7, at.y - 8); ctx.lineTo(at.x + 7, at.y - 8); ctx.lineTo(at.x, at.y + 3); ctx.fill(); } } }
       if (s.wheel) wheelPanel(ctx, v, q, s);
       if (s.orders) ordersPanel(ctx, v, q, s);
+      if (s.clan) clanPanel(ctx, v, q, s);
       if (s.bag) bagPanel(ctx, v, q, s);
       if (s.design) designPanel(ctx, v, q, s);
       if (s.map && s.view) mapPanel(ctx, v, q, s);
@@ -1191,8 +1216,65 @@ GAMES.push({
       ctx.textAlign = 'left'; ctx.fillStyle = '#9aa0c3'; ctx.font = '11px system-ui';
       ctx.fillText('Changes save when you close. A busy worker only moves if you press TRANSFER.', px + 14, py + ph - 14, pw - 28);
     }
+    function clanPanel(ctx, v, q, s) {
+      const list = base.clanList(q.e.p), pw = Math.min(420, q.w - 20), rowH = 34, fit = Math.max(1, Math.floor((q.h - 90) / rowH)), ph = 56 + Math.min(list.length, fit) * rowH + 14, px = q.x + (q.w - pw) / 2, py = q.y + Math.max(8, (q.h - ph) / 2);
+      panel(ctx, px, py, pw, ph, 'rgba(18,21,40,.95)');
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.font = 'bold 17px system-ui'; ctx.fillText('👥 Clan', px + 14, py + 22);
+      ctx.fillStyle = '#9aa0c3'; ctx.font = '11px system-ui'; ctx.fillText('A opens a card · ◀ ▶ on the card switch between bots', px + 80, py + 24, pw - 90);
+      s.cur = Kit.clamp(s.cur, 0, Math.max(0, list.length - 1));
+      const first = Math.max(0, s.cur - fit + 1);
+      list.slice(first, first + fit).forEach((it, k) => {
+        const i = first + k, y = py + 46 + k * rowH;
+        panel(ctx, px + 8, y, pw - 16, rowH - 4, i === s.cur ? '#34406e' : '#161a2e');
+        if (i === s.cur) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(px + 8, y, pw - 16, rowH - 4); }
+        ctx.fillStyle = '#eef0ff'; ctx.font = 'bold 13px system-ui'; ctx.fillText(it.icon + ' ' + it.name, px + 16, y + 15, pw * 0.55);
+        ctx.fillStyle = '#9aa0c3'; ctx.font = '11px system-ui'; ctx.textAlign = 'right'; ctx.fillText(it.detail || '', px + pw - 16, y + 15, pw * 0.4); ctx.textAlign = 'left';
+      });
+    }
+    function botPanel(ctx, v, q, s, card) {
+      const rows = botRows(q.e), pw = Math.min(700, q.w - 16), ph = Math.min(q.h - 16, 380), px = q.x + (q.w - pw) / 2, py = q.y + (q.h - ph) / 2, rh = Math.min(32, (ph - 60) / (rows.length + 1.4));
+      panel(ctx, px, py, pw, ph, 'rgba(18,21,40,.95)');
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      // who
+      const col1 = 150;
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 20px system-ui'; ctx.fillText(card.name + ' ' + (ROLE_ICON[card.role] || ''), px + 14, py + 26, col1);
+      ctx.fillStyle = '#9aa0c3'; ctx.font = '11px system-ui'; ctx.fillText('level ' + card.lv + (card.parents.length ? ' · born of ' + card.parents.join(' + ') : ''), px + 14, py + 46, col1);
+      ctx.fillText(card.state, px + 14, py + 62, col1);
+      [[card.hp, '#ff5d73'], [card.food, '#ffd166'], [card.thirst, '#4cc9f0']].forEach(([f, c], i) => { panel(ctx, px + 14, py + 76 + i * 14, col1 - 20, 8, '#0d0f1c'); ctx.fillStyle = c; ctx.fillRect(px + 14, py + 76 + i * 14, Math.max(0, (col1 - 20) * Kit.clamp(f, 0, 1)), 8); });
+      ctx.fillStyle = '#9aa0c3'; ctx.fillText('tends toward ' + (ROLE_ICON[card.tends] || ''), px + 14, py + 128, col1);
+      // rows
+      const rx = px + col1 + 20, rw = pw - col1 - 20 - 190, label = (r) => ({ role: 'Role', post: 'Guard post', follow: 'Free time', banish: 'Banish to its own camp' }[r]);
+      rows.forEach((r, i) => {
+        const y = py + 12 + i * (rh + 2), sel = i === s.cur;
+        panel(ctx, rx, y, rw, rh, sel ? '#34406e' : '#161a2e'); if (sel) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(rx, y, rw, rh); }
+        ctx.fillStyle = '#eef0ff'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'left';
+        const at = BOT_ATTR.find((a) => a[0] === r);
+        if (at) {
+          ctx.fillText(at[1] + ' ' + at[2], rx + 8, y + rh / 2, 60);
+          for (let k = 0; k < 10; k++) { ctx.fillStyle = k < card.saved[r] ? '#7cf0c5' : k < card.attr[r] ? '#ffd166' : '#2a3050'; ctx.fillRect(rx + 70 + k * 15, y + rh / 2 - 5, 11, 10); }
+          ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.fillText(card.attr[r], rx + rw - 8, y + rh / 2);
+        } else {
+          ctx.fillText((r === 'role' ? (ROLE_ICON[card.role] || '') : r === 'post' ? '🗼' : r === 'follow' ? '🧭' : '⛺') + ' ' + label(r), rx + 8, y + rh / 2, 120);
+          const val = r === 'role' ? card.role + '  (fit ' + card.rank + '/7)' : r === 'post' ? card.post : r === 'follow' ? FOLLOW_TXT[card.follow] : '';
+          if (val) { ctx.textAlign = 'right'; ctx.fillText('◀ ' + val + ' ▶', rx + rw - 8, y + rh / 2, rw - 130); }
+        }
+        if (s.pend && s.pend.row !== undefined) {} 
+      });
+      const yb = py + 12 + rows.length * (rh + 2) + 6;
+      ctx.textAlign = 'left'; ctx.fillStyle = card.pts ? '#ffd166' : '#9aa0c3'; ctx.font = '12px system-ui';
+      ctx.fillText(card.pts ? 'points to give: ' + card.pts + ' (▶ spends, ◀ takes back until you close; unspent ones are used by the bot after 10 days)' : 'no points to give', rx, yb, rw + 180);
+      if (s.pend) { ctx.fillStyle = '#ffb347'; ctx.fillText(s.pend.label + ' ' + s.pend.when + ' at ' + s.pend.at + ' — press TRANSFER', rx, yb + 16, rw + 180); }
+      // perks
+      const ex = px + pw - 180;
+      ctx.fillStyle = '#7cf0c5'; ctx.font = 'bold 11px system-ui'; ctx.fillText('PERKS', ex, py + 18);
+      ctx.fillStyle = '#eef0ff'; ctx.font = '11px system-ui';
+      let yy = py + 36; for (const t of ROLE_PERKS[card.role] || []) { ctx.fillText('• ' + t, ex, yy, 170); yy += 16; }
+      yy += 8; ctx.fillStyle = '#7cf0c5'; ctx.font = 'bold 11px system-ui'; ctx.fillText('ATTRIBUTES', ex, yy); yy += 18; ctx.fillStyle = '#9aa0c3'; ctx.font = '11px system-ui';
+      for (const a of BOT_ATTR) { ctx.fillText(a[1] + ' ' + a[2] + ' ' + a[3], ex, yy, 170); yy += 16; }
+    }
     function ordersPanel(ctx, v, q, s) {
       if (s.item) return itemPanel(ctx, v, q, s);
+      { const t0 = heroOf2(v, s.target); if (t0?.p.bot) { const card = base.botCard(q.e.p, t0.key); if (card) return botPanel(ctx, v, q, s, card); } }
       const e = q.e, t = heroOf2(v, s.target), list = ordersList(v, e, t);
       if (!t) return;
       const pw = Math.min(300, q.w - 20), ph = 70 + list.length * 34 + 14, px = q.x + 16, py = q.y + (q.h - ph) / 2;

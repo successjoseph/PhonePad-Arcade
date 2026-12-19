@@ -133,7 +133,7 @@
   #vTpp.play #jMove { visibility: hidden; }
   #jBar { position: absolute; z-index: 2; display: flex; align-items: center; --slot: 40px; touch-action: none; }
   #jBarRow { max-width: calc(var(--slot) * 7.2); overflow-x: auto; scrollbar-width: none; display: flex; gap: 4px; } #jBarRow::-webkit-scrollbar { display: none; }
-  #jBar .mrow { display: flex; gap: 4px; align-items: center; } body.menuoff #jBar { display: none; }
+  #jBar .mrow { display: flex; gap: 4px; align-items: center; } body.menuoff #jBar { display: none; } body.menuoff.cardbar #jBar { display: flex; } body.cardbar #jBarRow { display: none; }
   .mbar { display: flex; gap: 4px; justify-content: center; }
   #jBar .up { position: absolute; left: 50%; transform: translateX(-50%); bottom: 100%; padding-bottom: 5px; display: flex; flex-direction: column-reverse; gap: 5px; }
   .slot { position: relative; width: var(--slot); height: var(--slot); border-radius: 10px; border: 2px solid var(--line); background: var(--panel); display: flex; align-items: center; justify-content: center; touch-action: none; }
@@ -224,7 +224,7 @@
   <div id="jBar" data-el="hot"><div class="up" id="jBarUp"></div><div class="mrow"><button class="jn" id="jPrev">◀</button><div id="jBarRow"></div><button class="jn" id="jNext">▶</button></div></div>
   <button class="jb" id="jB" data-el="B"><span></span></button>
   <button class="jb" id="jA" data-el="A"><span>USE</span></button>
-  <button class="jb rbtn" id="bFly" data-el="bFly"></button><button class="jb rbtn" id="bBag" data-el="bBag"></button><button class="jb rbtn" id="bBuild" data-el="bBuild"></button><button class="jb rbtn" id="bMap" data-el="bMap"></button>
+  <button class="jb rbtn" id="bFly" data-el="bFly"></button><button class="jb rbtn" id="bBag" data-el="bBag"></button><button class="jb rbtn" id="bBuild" data-el="bBuild"></button><button class="jb rbtn" id="bClan" data-el="bClan"></button><button class="jb rbtn" id="bMap" data-el="bMap"></button>
   <div id="jEdit"><input type="range" id="jSize" min="8" max="70"><button id="jSwap">⇄</button><button id="jReset">Reset</button><button id="jDone">Done</button></div>
 </div>
 
@@ -491,14 +491,14 @@
   // Round buttons: fly, bag, build, map. They work from anywhere, even inside another menu.
   let rmArmed = null;
   const armRm = (on) => { clearTimeout(rmArmed); rmArmed = on ? setTimeout(() => armRm(false), 2500) : null; $('bFly').classList.toggle('arm', !!on); };
-  for (const [id, icon, b] of [['bFly', '🕊️', 'fly'], ['bBag', '🎒', 'bag'], ['bBuild', '🏠', 'design'], ['bMap', '🗺️', 'map']]) {
+  for (const [id, icon, b] of [['bFly', '🕊️', 'fly'], ['bBag', '🎒', 'bag'], ['bBuild', '🏠', 'design'], ['bClan', '👥', 'clan'], ['bMap', '🗺️', 'map']]) {
     $(id).textContent = icon;
     press($(id), () => {
       if (id === 'bFly' && J.mode === 'design') { if (rmArmed) { armRm(false); send({ t: 'btn', b: 'demolish' }); } else armRm(true); } // red remove asks twice
       else send({ t: 'btn', b });
     });
   }
-  const stepBar = (d) => { if (J.mode === 'bag') send({ t: 'btn', b: d > 0 ? 'tabnext' : 'tabprev' }); else if (!J.mode || J.mode === 'design') send({ t: 'btn', b: d > 0 ? 'hnext' : 'hprev' }); };
+  const stepBar = (d) => { if (J.mode === 'bag' || J.mode === 'orders') send({ t: 'btn', b: d > 0 ? 'tabnext' : 'tabprev' }); else if (!J.mode || J.mode === 'design') send({ t: 'btn', b: d > 0 ? 'hnext' : 'hprev' }); };
   press($('jPrev'), () => stepBar(-1)); press($('jNext'), () => stepBar(1));
   // The menu bar: the game owns what is open; a tap is sent and the answer redraws it.
   const bar = MenuBar({ items: [], cur: null, remote: true, onTap: (id) => send({ t: 'btn', b: 'm:' + id }), onBack: () => send({ t: 'btn', b: 'mback' }) });
@@ -538,12 +538,12 @@
   }
   function showNav(m) {
     for (const s of sticks) s.reset();
-    mvEnd(); J.mode = m.menu || null; J.held = false; J.menuOpen = false; document.body.classList.toggle('menuoff', !!J.mode && J.mode !== 'design'); labels();
+    mvEnd(); J.mode = m.menu || null; J.held = false; J.menuOpen = false; document.body.classList.toggle('menuoff', !!J.mode && J.mode !== 'design'); document.body.classList.toggle('cardbar', J.mode === 'orders'); labels();
   }
 
   // ---- Where the controls sit: each account keeps its own layout (the server stores it) ----
-  const DEF = { move: { x: 0.03, y: 0.3, s: 0.5 }, A: { x: 0.87, y: 0.52, s: 0.22 }, B: { x: 0.75, y: 0.6, s: 0.18 }, hot: { x: 0.17, y: 0.84, s: 0.11 }, bBuild: { x: 0.09, y: 0.81, s: 0.15 }, bFly: { x: 0.8, y: 0.8, s: 0.15 }, bBag: { x: 0.89, y: 0.8, s: 0.15 }, bMap: { x: 0.02, y: 0.17, s: 0.13 } };
-  const EL = { move: jMove, A: jA, B: jB, hot: $('jBar'), bFly: $('bFly'), bBag: $('bBag'), bBuild: $('bBuild'), bMap: $('bMap') };
+  const DEF = { move: { x: 0.03, y: 0.3, s: 0.5 }, A: { x: 0.87, y: 0.52, s: 0.22 }, B: { x: 0.75, y: 0.6, s: 0.18 }, hot: { x: 0.17, y: 0.84, s: 0.11 }, bBuild: { x: 0.09, y: 0.81, s: 0.15 }, bClan: { x: 0.015, y: 0.81, s: 0.15 }, bFly: { x: 0.8, y: 0.8, s: 0.15 }, bBag: { x: 0.89, y: 0.8, s: 0.15 }, bMap: { x: 0.02, y: 0.17, s: 0.13 } };
+  const EL = { move: jMove, A: jA, B: jB, hot: $('jBar'), bFly: $('bFly'), bBag: $('bBag'), bBuild: $('bBuild'), bClan: $('bClan'), bMap: $('bMap') };
   let cfg = JSON.parse(JSON.stringify(DEF)), editing = false, picked = null;
   const mergeCfg = (c) => { const out = JSON.parse(JSON.stringify(DEF)); if (c) for (const k of Object.keys(out)) if (c[k]) Object.assign(out[k], c[k]); return out; };
   function place() {
