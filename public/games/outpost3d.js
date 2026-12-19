@@ -77,30 +77,24 @@ GAMES.push({
       const n = w.floaters.length; if (n > seenFloat) { const f = w.floaters[n - 1]; if (/^[+]/.test(f.text || '')) beep(660, 0.09, 'triangle', 0.05, 220); } seenFloat = n;
     }
     // The bag sorts everything into tabs by what it is, so new items find their own place.
-    const TABS = ['Tools', 'Build', 'Food', 'Materials', 'Chest'];
-    const tabOf = (it) => (!it ? 1 : it.build ? 1 : it.food || it.heal ? 2 : it.dmg ? 0 : 3);
+    const TABS = ['Tools', 'Build', 'Food']; // the chest has its own page: stand next to it and press OPEN
+    const tabOf = (it) => (!it ? 1 : it.build ? 1 : it.food || it.heal ? 2 : 0);
+    const curList = (v, e, s) => bagList(v, e, s.chestMode ? 'chest' : s.tab);
     function bagList(v, e, tab) {
-      if (tab === 4) { // the chest next to you: what is in it, then what you carry
+      if (tab === 'chest') { // the chest next to you: what is in it, then what you carry
         const c = base.chestFor(e.p), out = [];
         if (!c) return [{ kind: 'none', icon: '📦', name: 'Stand next to a chest' }];
         for (const [k, n] of Object.entries(c.inv)) out.push({ kind: 'take', k, n, icon: v.ITEMS[k].icon, name: v.ITEMS[k].name });
         for (const [k, n] of Object.entries(e.inv)) if (n > 0 && v.ITEMS[k]) out.push({ kind: 'put', k, n, icon: v.ITEMS[k].icon, name: v.ITEMS[k].name });
+        out.push({ kind: 'settings', icon: '⚙️', name: 'Chest settings' });
         return out;
       }
       const kit = v.kitFor(e), out = [];
       kit.hold.forEach((h, i) => { if (tabOf(v.ITEMS[h.k]) === tab) out.push({ ...h, kind: 'hold', i }); });
-      if (tab === 3) for (const [k, n] of Object.entries(e.inv)) if (n > 0 && tabOf(v.ITEMS[k]) === 3) out.push({ k, n, icon: v.ITEMS[k].icon, name: v.ITEMS[k].name, kind: 'have' });
       kit.craft.forEach((c, i) => { if (tabOf(v.ITEMS[c.k]) === tab) out.push({ ...c, kind: 'make', i }); });
       return out;
     }
-    // The quick bar: your pinned items (plus hands and what you're holding). Nothing pinned: everything.
-    function quickBar(e, kit) {
-      const all = kit.hold.map((h, i) => ({ ...h, i })), pins = e.pins || [];
-      return pins.length ? all.filter((h) => h.k === 'hand' || h.sel || pins.includes(h.k)) : all;
-    }
-
-    // ---- The shared menu bar: types, each opening a bar of what is in it. The phone and the screen both draw this model. ----
-    const HOLD_GROUPS = [['tools', 'axe', ['hand', 'axe', 'pick', 'ironaxe', 'ironpick', 'rod', 'spear', 'sword', 'torch', 'armor'], '🛠️'], ['food', 'stew', ['veg', 'fish', 'berry', 'meat', 'cooked', 'stew', 'bandage'], '🍖'], ['mats', 'wood', ['wood', 'stone', 'fiber', 'metal'], '🪵']];
+    // ---- The shared menu bar: types, each opening a bar of what is in it. The phone and the laptop draw the same tree. ----
     const BUILD_GROUPS = [['floors', 'base', ['base', 'stonebase', 'floor', 'stairs', 'roof']], ['walls', 'stonewall', ['wall', 'stonewall', 'fence', 'door']], ['furn', 'bed', ['bed', 'chest', 'bench', 'well']], ['stations', 'cook', ['fire', 'cook', 'post']], ['farm', 'plot', ['plot']]];
     const groupTree = (groups, have, emoji) => groups.map(([id, icon, keys, em]) => ({ id, icon, ...(emoji ? { e: em } : {}), kids: keys.filter((k) => have.has(k)).map((k) => ({ id: k, n: have.get(k) || undefined, ...(emoji ? { e: emoji[k] } : {}) })) })).filter((g) => g.kids.length);
     function menuOf(v, e, s) {
@@ -139,23 +133,8 @@ GAMES.push({
     const botRows = (e) => ['role', ...BOT_ATTR.map((a) => a[0]), 'post', 'follow', ...(e.p.id === hub.hostId ? ['banish'] : [])];
     const ROLE_PERKS = { builder: ['Rebuilds anything missing by itself', 'Builds 30% faster'], guard: ['Stands the post you give it', 'Hungers faster'], hunter: ['Archer: shoots from range, hunts wolves', 'Sleeps mornings, out at noon', 'Hungers faster'], cook: ['Cooks the raw meat in chests', 'Hungers slower'], farmer: ['Picks and replants its farm', 'Luck doubles hauls'], lumberjack: ['Chops 30% faster'], miner: ['Mines 30% faster'] };
     const FOLLOW_TXT = ['🤝 Follows you', '🚶 Stays with whoever is near', '📍 Works here', '✋ Waits here'];
-    const ATTR_ROWS = [['str', '💪', 'Strength'], ['grit', '🧱', 'Grit'], ['wit', '🧠', 'Wit']];
-    function attrRows(t) {
-      const a = base.attrOf(t.key); if (!a || !(a.pts > 0)) return [];
-      return ATTR_ROWS.filter(([k]) => a[k] < 6).map(([k, icon, n]) => ({ act: 'attr:' + k, icon, name: `${n} +1 (${a.pts} points left)` }));
-    }
-    function ordersList(v, e, t) {
-      if (!t) return [];
-      const host = e.p.id === hub.hostId;
-      if (!t.p.bot) return host ? [{ act: 'ban', icon: '🚫', name: 'Banish ' + t.p.label }] : [];
-      return [
-        ...ROLES.map(([r, icon]) => ({ act: 'role:' + r, icon, name: r[0].toUpperCase() + r.slice(1), on: t.role === r })),
-        ...attrRows(t),
-        { act: 'here', icon: '📍', name: 'Work here' },
-        t.follow === e.key ? { act: 'free', icon: '🚶', name: 'Go your own way' } : { act: 'follow', icon: '🤝', name: 'Follow me' },
-        t.stay ? { act: 'free', icon: '▶️', name: 'Carry on' } : { act: 'stay', icon: '✋', name: 'Wait here' },
-        ...(host ? [{ act: 'ban', icon: '⛺', name: 'Banish to its own camp' }] : []),
-      ];
+    function ordersList(v, e, t) { // only players are listed here; a bot has its own card
+      return t && !t.p.bot && e.p.id === hub.hostId ? [{ act: 'ban', icon: '🚫', name: 'Banish ' + t.p.label }] : [];
     }
     const heroOf2 = (v, key) => v.present.find((o) => o.key === key);
     // The phone shows a D-pad while the bag or the design board is open.
@@ -163,7 +142,7 @@ GAMES.push({
       const s = st(p);
       if (s.design && which !== 'design' && s.prevSel) { const he = heroOf(base.view(), p); if (he) he.sel = s.prevSel; }
       if (which !== 'design') s.prevSel = null;
-      s.mopen = []; s.wheel = which === 'wheel'; s.piece = false; s.tabRow = false; s.orders = which === 'orders'; s.clan = which === 'clan'; s.bag = which === 'bag'; s.design = which === 'design'; s.map = which === 'map'; s.use = false; s.cur = 0; s.sure = false; s.row = 0;
+      s.mopen = []; s.wheel = which === 'wheel'; s.piece = false; s.tabRow = false; s.chestMode = false; s.orders = which === 'orders'; s.clan = which === 'clan'; s.bag = which === 'bag'; s.design = which === 'design'; s.map = which === 'map'; s.use = false; s.cur = 0; s.sure = false; s.row = 0;
       hub.send(p.id, { t: 'mode', menu: which, brush: s.brush, view: s.view });
     }
     const brushesOf = (v) => Object.entries(v.PIECES || {}).map(([k, p]) => [k, p.icon, p.c2, p.cat, p]);
@@ -173,11 +152,6 @@ GAMES.push({
     const worldSide = (s) => (s.side === 4 ? 4 : (s.side + (s.k || 0) + 1) % 4);
     const viewSide = (s, ws) => (((ws - (s.k || 0) - 1) % 4) + 4) % 4;
     const echo = (p, s) => hub.send(p.id, { t: 'mode', menu: 'design', brush: s.brush, side: s.side, lv: s.lv || 0, dir: s.dir || 0 });
-    const designTarget = (v, s) => {
-      const at = (s.gy || 0) * v.W + (s.gx || 0), ws = worldSide(s), here = v.builds.get(at), lv = s.lv || 0;
-      const ld = lv > 0 ? here?.levels?.[lv] : here;
-      return ws < 4 ? !!ld?.edges?.[ws] : !!(ld?.top || ld) || v.house.some((b) => b.i === at && (b.lv || 0) === lv);
-    };
     function ctxFor(v, e, s) {
       const pieces = brushesOf(v).map(([k, icon, , cat, p]) => ({ k, icon, name: p.name, cat, edge: p.slot === 'edge', dir: !!p.dir }));
       if (v.migrateMode) return { t: 'ctx', migrate: v.migrateMode, count: v.unsupported.length };
@@ -186,9 +160,10 @@ GAMES.push({
       if (s.clan) return { t: 'ctx', mode: 'bag', primary: { id: 'enter', label: 'OPEN' }, secondary: null, chest: false, qty: s.qty };
       if (s.orders) return { t: 'ctx', mode: 'bag', primary: { id: 'enter', label: s.item || heroOf2(v, s.target)?.p.bot ? (s.pend ? 'TRANSFER' : 'DONE') : 'ORDER' }, secondary: null, chest: false, qty: s.qty };
       if (s.bag) {
-        const list = bagList(v, e, s.tab), it = list[s.cur];
+        const list = curList(v, e, s), it = list[s.cur];
         let primary = { id: 'enter', label: 'SELECT' }, secondary = null, chest = false;
-        if (s.tab === 4 && it && (it.kind === 'put' || it.kind === 'take')) {
+        if (s.chestMode && it && it.kind === 'settings') primary = { id: 'enter', label: 'OPEN' };
+        else if (s.chestMode && it && (it.kind === 'put' || it.kind === 'take')) {
           chest = true;
           primary = { id: 'enter', label: it.kind === 'put' ? 'DEPOSIT' : 'TAKE', item: it.icon + ' ' + it.name };
         } else if (it?.kind === 'make') {
@@ -197,16 +172,14 @@ GAMES.push({
           primary = { id: 'enter', label: 'HOLD' };
           if (it.k && it.k !== 'hand') secondary = { id: 'pin', label: (e.pins || []).includes(it.k) ? 'UNPIN' : '★ PIN' };
         }
-        if (s.tabRow) primary = { id: 'enter', label: 'NEXT' };
+        if (s.tabRow && !s.chestMode) primary = { id: 'enter', label: 'NEXT' };
         return { t: 'ctx', mode: 'bag', primary, secondary, chest, qty: s.qty };
       }
       if (s.design) return { t: 'ctx', mode: 'design', primary: { id: 'enter', label: 'PLACE' }, secondary: null };
       const it = v.ITEMS[e.sel] || v.ITEMS.hand;
       let primary = { id: 'use', label: it.build ? 'BUILD' : it.food ? 'EAT' : it.heal ? 'HEAL' : it.dmg > 1 ? 'ATTACK' : 'USE', icon: it.icon };
       let secondary = null;
-      if (e.sel !== 'hand') {
-        if (base.chestFor(e.p)) secondary = { id: 'bag', label: 'CHEST' };
-      }
+      if (base.chestFor(e.p)) secondary = { id: 'chest', label: 'OPEN' };
       if (targetOf(v, e)) secondary = { id: 'orders', label: 'ORDERS' };
       else if (base.itemLooked(e, yawOf(e.p))) secondary = { id: 'orders', label: 'OPEN' };
       return { t: 'ctx', mode: 'play', primary, secondary };
@@ -220,6 +193,7 @@ GAMES.push({
       if ((b === 'mback' || b === 'exit') && s.mopen.length && !s.bag && !s.map && !s.orders && !s.wheel && !s.clan) { s.mopen.pop(); return true; }
       if (b === 'usedown') { if (!s.bag && !s.design && !s.orders && !s.wheel && !s.map && !s.clan) s.use = true; return true; }
       if (b === 'bag') { menu(p, s.bag ? null : 'bag'); return true; }
+      if (b === 'chest') { if (e && base.chestFor(e.p)) { menu(p, 'bag'); s.chestMode = true; } return true; }
       if (b === 'wheel') { menu(p, s.wheel ? null : 'wheel'); s.wsel = 0; return true; }
       if (b === 'piece') { if (s.design) { s.piece = !s.piece; } return true; }
       if (b === 'qty') { if (s.bag) s.qty = s.qty === 10 ? 100 : s.qty === 100 ? 'all' : 10; return true; }
@@ -256,10 +230,10 @@ GAMES.push({
         if (ids.length) { s.target = ids[(i + (b === 'tabnext' ? 1 : ids.length - 1)) % ids.length]; s.cur = 0; }
         return true;
       }
-      if (s.bag && (b === 'tabprev' || b === 'tabnext')) { s.tab = (s.tab + (b === 'tabnext' ? 1 : TABS.length - 1)) % TABS.length; s.cur = 0; return true; }
+      if (s.bag && !s.chestMode && (b === 'tabprev' || b === 'tabnext')) { s.tab = (s.tab + (b === 'tabnext' ? 1 : TABS.length - 1)) % TABS.length; s.cur = 0; return true; }
       if (s.bag && b === 'pin' && e) {
-        const it = bagList(v, e, s.tab)[s.cur];
-        if (!it || !it.k || it.k === 'hand' || tabOf(v.ITEMS[it.k]) === 3) { hub.tell(p.id, "That one can't be pinned"); return true; }
+        const it = curList(v, e, s)[s.cur];
+        if (!it || !it.k || it.k === 'hand') { hub.tell(p.id, "That one can't be pinned"); return true; }
         const pins = e.pins || [], had = pins.includes(it.k);
         e.pins = had ? pins.filter((k) => k !== it.k) : [...pins, it.k];
         hub.tell(p.id, had ? `Unpinned ${it.name}` : `Pinned ${it.name} to your quick bar`);
@@ -317,23 +291,20 @@ GAMES.push({
           } else s.cur = Kit.clamp(s.cur + ({ up: -1, left: -1, down: 1, right: 1 }[b] || 0), 0, Math.max(0, list.length - 1));
         }
         else if (s.bag && e && b !== 'demolish') {
-          const list = bagList(v, e, s.tab), it = list[s.cur];
-          if (s.tabRow) { // the tab row sits above the first row of items
+          const list = curList(v, e, s), it = list[s.cur];
+          if (s.chestMode && it && it.kind === 'settings' && b === 'enter') { const ref = base.chestRefFor(p); if (ref) { s.item = ref; s.target = null; s.pend = null; s.fromClan = false; menu(p, 'orders'); } }
+          else if (s.tabRow && !s.chestMode) { // the tab row sits above the first row of items
             if (b === 'left' || b === 'right' || b === 'enter') { s.tab = (s.tab + (b === 'left' ? TABS.length - 1 : 1)) % TABS.length; s.cur = 0; }
             else if (b === 'down') s.tabRow = false;
           }
-          else if (b === 'up' && s.cur < 3) s.tabRow = true;
+          else if (b === 'up' && s.cur < 3 && !s.chestMode) s.tabRow = true;
           else if (b === 'enter') {
-            if (it && it.kind === 'clan') {
-              if (it.what === 'bot' || heroOf2(v, it.id)) { s.target = it.id; s.item = null; s.fromClan = true; const tab = s.tab; menu(p, 'orders'); s.tab = tab; }
-              else base.clanAct(p, it.what, it.id);
-            }
-            else if (it && (it.kind === 'take' || it.kind === 'put')) base.chestMove(p, it.k, it.kind, s.qty);
-            else if (it && it.kind !== 'have' && it.kind !== 'none') {
+            if (it && (it.kind === 'take' || it.kind === 'put')) base.chestMove(p, it.k, it.kind, s.qty);
+            else if (it && it.kind !== 'none') {
               base.onButton(p, (it.kind === 'make' ? 'c' : 's') + it.i);
               hub.send(p.id, { t: 'buzz', ms: 30 });
               if (it.kind === 'hold') menu(p, null);
-              else s.cur = Math.max(0, bagList(base.view(), e, s.tab).findIndex((x) => x.kind === 'make' && x.i === it.i)); // stay on it, to make more
+              else s.cur = Math.max(0, curList(base.view(), e, s).findIndex((x) => x.kind === 'make' && x.i === it.i)); // stay on it, to make more
             }
           } else s.cur = Kit.clamp(s.cur + { up: -3, down: 3, left: -1, right: 1 }[b], 0, Math.max(0, list.length - 1));
         }
@@ -1057,19 +1028,6 @@ GAMES.push({
     }
     // One letter per square: ground type and what's on it. The phone draws the same letters.
     const MADE = { plot: 20, fence: 5, post: 18, cook: 19, wall: 5, stonewall: 6, door: 7, bed: 8, fire: 9, base: 11, stonebase: 12, bench: 13, well: 14, floor: 15, roof: 16, stairs: 17 };
-    function squares(v) {
-      const planned = new Set(v.house.map((b) => b.i));
-      let out = '';
-      for (let i = 0; i < v.W * v.H; i++) {
-        const b = v.builds.get(i), on = b ? MADE[b.top?.k || b.k] || 5 : planned.has(i) ? 10 : v.nodeT[i];
-        out += String.fromCharCode(40 + v.terrain[i] * 16 + on);
-      }
-      return out;
-    }
-    function sendMap(p, v) {
-      const people = v.present.map((o) => [+o.x.toFixed(1), +o.y.toFixed(1), +o.aim.toFixed(2), o.p.color, o.p === p ? 1 : 0]);
-      hub.send(p.id, { t: 'island', w: v.W, h: v.H, cells: squares(v), people });
-    }
     function onView(p, m) { const s = st(p); if (s.map) s.view = { x: m.x, y: m.y, z: m.z }; }
     // The laptop shows the same spot and zoom as the phone.
     function mapPanel(ctx, v, q, s) {
@@ -1186,16 +1144,6 @@ GAMES.push({
       });
       ctx.textBaseline = 'middle';
     }
-    function pieceBar(ctx, v, q, s) {
-      const list = brushesOf(v), cell = Math.min(40, (q.w - 40) / list.length), w = cell * list.length + 12, x = q.x + (q.w - w) / 2, y = q.y + q.h - cell - 24;
-      panel(ctx, x, y, w, cell + 12, 'rgba(18,21,40,.92)');
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = (cell * 0.58) + 'px system-ui';
-      list.forEach((b, i) => {
-        const bx = x + 6 + i * cell;
-        if (i === s.brush) { panel(ctx, bx, y + 4, cell, cell + 4, '#34406e'); if (s.piece) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(bx, y + 4, cell, cell + 4); } }
-        ctx.fillStyle = '#fff'; ctx.fillText(b[1], bx + cell / 2, y + 6 + cell / 2 + 2);
-      });
-    }
     function itemPanel(ctx, v, q, s) {
       const card = base.itemCard(s.item); if (!card) return;
       const rows = card.rows, pw = Math.min(380, q.w - 20), ph = 96 + rows.length * 38 + 40, px = q.x + (q.w - pw) / 2, py = q.y + Math.max(8, (q.h - ph) / 2);
@@ -1258,7 +1206,6 @@ GAMES.push({
           const val = r === 'role' ? card.role + '  (fit ' + card.rank + '/7)' : r === 'post' ? card.post : r === 'follow' ? FOLLOW_TXT[card.follow] : '';
           if (val) { ctx.textAlign = 'right'; ctx.fillText('◀ ' + val + ' ▶', rx + rw - 8, y + rh / 2, rw - 130); }
         }
-        if (s.pend && s.pend.row !== undefined) {} 
       });
       const yb = py + 12 + rows.length * (rh + 2) + 6;
       ctx.textAlign = 'left'; ctx.fillStyle = card.pts ? '#ffd166' : '#9aa0c3'; ctx.font = '12px system-ui';
@@ -1299,13 +1246,14 @@ GAMES.push({
       panel(ctx, px, py, pw, ph, 'rgba(18,21,40,.95)');
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const tw = (pw - 20) / TABS.length;
-      TABS.forEach((t, i) => {
+      if (s.chestMode) { ctx.fillStyle = '#7cf0c5'; ctx.font = 'bold 15px system-ui'; ctx.fillText('📦 Chest', px + pw / 2, py + 19); }
+      else TABS.forEach((t, i) => {
         if (s.tab === i) panel(ctx, px + 10 + i * tw + 2, py + 6, tw - 4, 26, '#34406e');
         if (s.tab === i && s.tabRow) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(px + 10 + i * tw + 2, py + 6, tw - 4, 26); }
         ctx.fillStyle = s.tab === i ? '#7cf0c5' : '#9aa0c3'; ctx.font = 'bold 14px system-ui';
         ctx.fillText(t, px + 10 + (i + 0.5) * tw, py + 19, tw - 8);
       });
-      const e = q.e, list = bagList(v, e, s.tab);
+      const e = q.e, list = curList(v, e, s);
       s.cur = Kit.clamp(s.cur, 0, Math.max(0, list.length - 1));
       const cols = 3, cw = (pw - 20) / cols, ch = 46, fit = Math.max(1, Math.floor((ph - 100) / ch));
       const first = Math.max(0, Math.floor(s.cur / cols) - fit + 1) * cols;
@@ -1318,7 +1266,7 @@ GAMES.push({
         ctx.textAlign = 'left'; ctx.fillStyle = '#eef0ff'; ctx.font = 'bold 13px system-ui';
         ctx.fillText(`${it.icon} ${it.kind === 'make' && it.k ? 'Make ' : it.kind === 'take' ? 'Take ' : it.kind === 'put' ? 'Put in ' : ''}${it.name}${pinned ? ' ★' : ''}`, x + 8, y + 16, cw - 14);
         ctx.fillStyle = '#9aa0c3'; ctx.font = '12px system-ui';
-        ctx.fillText(it.kind === 'clan' ? it.detail : it.kind === 'make' ? it.cost : it.kind === 'take' ? it.n + ' in the chest' : it.sel ? 'in your hand' : it.n ? 'you have ' + it.n : '', x + 8, y + 32, cw - 14);
+        ctx.fillText(it.kind === 'make' ? it.cost : it.kind === 'take' ? it.n + ' in the chest' : it.sel ? 'in your hand' : it.n ? 'you have ' + it.n : '', x + 8, y + 32, cw - 14);
         ctx.globalAlpha = 1;
       });
       if (!list.length) { ctx.textAlign = 'center'; ctx.fillStyle = '#9aa0c3'; ctx.font = '13px system-ui'; ctx.fillText('Nothing here yet', px + pw / 2, py + 70); }

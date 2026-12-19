@@ -124,6 +124,7 @@ GAMES.push({
     let bags = [];             // dropped belongings: { x, y, inv, owner }
     let chars = {};            // saved characters by account key
     let bagsRescued = false, rescueNote = 0;
+    let hostStash = {};        // what came out of the old mixed chests, waiting for the host to log in
     let stock = {};            // materials the bots keep, shared between them
     const hostTurn = {};
     let custom = null;         // a building drawn on a phone, replacing the starter house
@@ -238,6 +239,10 @@ GAMES.push({
       chars = d.chars || {};
       stock = { ...d.stock };
       weather = d.weather || 'clear'; weatherIn = +d.weatherIn || 120;
+      hostStash = d.hostStash && typeof d.hostStash === 'object' ? { ...d.hostStash } : {};
+      if (!d.chestTypes) { // once: chests now hold one kind each, so whatever was in them goes to the host
+        for (const b of builds.values()) for (const t of [b.top, ...Object.values(b.levels || {}).map((l) => l.top)]) if (t?.k === 'chest' && t.inv) { for (const [k, n] of Object.entries(t.inv)) if (n > 0) hostStash[k] = (hostStash[k] || 0) + n; t.inv = {}; delete t.type; }
+      }
       scanMigration();
     }
     function scanMigration() {
@@ -265,7 +270,7 @@ GAMES.push({
       return JSON.stringify({
         v: 1, game: 'outpost', seed, time: Math.round(time * 10) / 10, weather, weatherIn: Math.round(weatherIn),
         changed: [...changed].map((i) => [i, nodeT[i], nodeA[i]]), regrow,
-        builds: [...builds].map(([i, b]) => [i, b.k, Math.round(b.hp * 10) / 10, b.n || 1, b.edges && Object.keys(b.edges).length ? b.edges : 0, b.top || 0, b.levels && Object.keys(b.levels).length ? b.levels : 0, b.own || 0]), clan, banned, bags, bagsRescued, chars, stock, plan: custom,
+        builds: [...builds].map(([i, b]) => [i, b.k, Math.round(b.hp * 10) / 10, b.n || 1, b.edges && Object.keys(b.edges).length ? b.edges : 0, b.top || 0, b.levels && Object.keys(b.levels).length ? b.levels : 0, b.own || 0]), clan, banned, chestTypes: 1, hostStash, bags, bagsRescued, chars, stock, plan: custom,
       });
     }
     function save(force) {
@@ -366,7 +371,11 @@ GAMES.push({
     // ---- Items you can name and put to work: their state decides what can be done with them ----
     const ITEM_KINDS = { post: ['🗼', 'Guard post', 'guard'], bed: ['🛏️', 'Bed', null], chest: ['📦', 'Chest', null], cook: ['🍲', 'Cooking station', 'cook'], bench: ['🛠️', 'Workbench', null], plot: ['🌱', 'Planter', 'farmer'] };
     const NAME_PRE = ['', 'Gate watch', 'North tower', 'Beach post', 'Back door', 'Lookout', 'Home', 'Kitchen', 'Store', 'Farm'];
-    const SHIFTS = ['both', 'day', 'night'], SHIFT_TXT = { both: 'day and night', day: 'day only', night: 'night only' }, RADS = [6, 10, 14], TAKES = ['any', 'meat', 'cooked', 'materials'], TAKES_TXT = { any: 'anything', meat: 'raw meat', cooked: 'cooked food', materials: 'wood and stone' };
+    const CHEST_TYPES = ['materials', 'food', 'tools'];
+    const typeOf = (k) => (ITEMS[k]?.food || ITEMS[k]?.heal ? 'food' : TOOLS.includes(k) ? 'tools' : 'materials');
+    const chestFree = (c) => !Object.values(c.inv || {}).some((n) => n > 0);
+    const chestTakes = (c, t) => c.type === t || (!c.type && chestFree(c)); // a chest holds one kind of thing; an empty one takes up the first kind put in
+    const SHIFTS = ['both', 'day', 'night'], SHIFT_TXT = { both: 'day and night', day: 'day only', night: 'night only' }, RADS = [6, 10, 14];
     const pieceOf = (s, kind) => { const b = builds.get(s.i), ld = s.lv ? b?.levels?.[s.lv] : b; return ld?.top?.k === kind ? ld.top : ld?.k === kind ? ld : null; };
     const items = (kind) => stations(kind).map((s) => ({ ...s, kind, pc: pieceOf(s, kind) })).filter((s) => s.pc);
     const nameOf = (s) => s.pc.name || `${ITEM_KINDS[s.kind][1]} ${items(s.kind).findIndex((o) => o.i === s.i && o.lv === s.lv) + 1}`;
@@ -432,7 +441,7 @@ GAMES.push({
       const wl = { post: 'Guard / archer', cook: 'Cook', plot: 'Farmer', bed: 'Belongs to' }[kind];
       if (wl) rows.push({ k: 'w', label: wl, val: w ? w.p.label : kind === 'bed' ? 'first come' : 'none' });
       if (kind === 'post') rows.push({ k: 'sh', label: 'Manned', val: SHIFT_TXT[pc.sh || 'both'] }, { k: 'rad', label: 'Watch radius', val: (pc.rad || 10) + ' tiles' + (pc.tier === 2 ? ' +4' : '') }, { k: 'up', label: 'Upgrade', val: pc.tier === 2 ? 'watchtower' : '10🪵 10🪨 → tower' });
-      if (kind === 'chest') rows.push({ k: 'takes', label: 'Takes', val: TAKES_TXT[pc.takes || 'any'] }, { k: 'open', label: 'Who can open', val: pc.open === 'me' ? 'owner only' : 'everyone' });
+      if (kind === 'chest') rows.push({ k: 'takes', label: 'Holds', val: pc.type || 'first thing put in' }, { k: 'open', label: 'Who can open', val: pc.open === 'me' ? 'owner only' : 'everyone' });
       if (kind === 'bench') rows.push({ k: 'rep', label: 'Guards repair armour', val: pc.rep === false ? 'no' : 'yes' });
       if (kind === 'plot') rows.push({ k: 'crop', label: 'Grows', val: pc.crop === 'berry' ? 'berries' : 'vegetables' });
       if (kind === 'bed') rows.push({ k: 'resp', label: 'Respawn here', val: [...heroes.values()].some((h) => !h.p.bot && h.bed === s.i) ? 'someone spawns here' : 'no' });
@@ -456,7 +465,7 @@ GAMES.push({
       if (!canEdit(p, s)) { hub.tell(p.id, 'Only its owner or the host can change this'); return {}; }
       if (row === 'name') pc.name = cyc(NAME_PRE, pc.name || '', d);
       else if (row === 'rad') pc.rad = cyc(RADS, pc.rad || 10, d);
-      else if (row === 'takes') pc.takes = cyc(TAKES, pc.takes || 'any', d);
+      else if (row === 'takes') { if (!chestFree(pc)) { hub.tell(p.id, 'Empty the chest before changing what it holds'); return {}; } pc.type = cyc(CHEST_TYPES, pc.type || 'materials', d); }
       else if (row === 'open') { pc.open = pc.open === 'me' ? 'all' : 'me'; pc.ok = pc.open === 'me' ? heroOf(p).key : undefined; }
       else if (row === 'rep') pc.rep = pc.rep === false;
       else if (row === 'resp') { const e = heroOf(p); e.bed = e.bed === s.i ? null : s.i; hub.tell(p.id, e.bed === s.i ? 'You will wake up in this bed' : 'Bed no longer your spawn'); }
@@ -941,13 +950,19 @@ GAMES.push({
       const e = [...heroes.values()].find((h) => h.p === p), c = chestFor(p);
       if (!e || !c || !ITEMS[k]) return;
       if (dir !== 'put') { const ci = chests().find(([, x]) => x === c)?.[0]; if (ci != null && !canTouch(e, ci)) return; }
+      if (dir === 'put') { c.inv = c.inv || {}; if (!chestTakes(c, typeOf(k))) { hub.tell(p.id, `This chest holds ${c.type} only`); return; } }
       const from = dir === 'put' ? e.inv : c.inv, to = dir === 'put' ? c.inv : e.inv;
       const amt = qty === 'all' ? (from[k] || 0) : Math.min(+qty || 10, from[k] || 0);
       if (!amt) return;
       from[k] -= amt; if (!from[k]) delete from[k];
       to[k] = (to[k] || 0) + amt;
       if (dir === 'put' && e.sel === k && !e.inv[k]) e.sel = 'hand';
+      if (dir === 'put' && !c.type) c.type = typeOf(k);
       e.kitSent = ''; kitIn = 0;
+    }
+    function chestRefFor(p) {
+      const e = heroOf(p), c = chestFor(p); if (!e || !c) return null;
+      const hit = chests().find(([, x]) => x === c); return hit ? { kind: 'chest', i: hit[0], lv: hit[2] || 0 } : null;
     }
     function dismantle(e) {
       const i = facing(e);
@@ -1246,23 +1261,6 @@ GAMES.push({
     }
 
     // ---- Bot helpers: stay with the players, fight what attacks them, and gather for them by day ----
-    function pathStep(e, isGoal, limit = 1500) {
-      const start = idx(Math.floor(e.x), Math.floor(e.y));
-      if (isGoal(start)) return start;
-      const from = new Map([[start, -1]]), q = [start];
-      for (let h = 0; h < q.length && q.length < limit; h++) {
-        const i = q[h], x = i % W, y = (i - x) / W;
-        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-          if (!inMap(nx, ny)) continue;
-          const n = idx(nx, ny);
-          if (from.has(n) || blockedFor(n, false)) continue;
-          from.set(n, i);
-          if (isGoal(n)) { let s = n; while (from.get(s) !== start && from.get(s) !== -1) s = from.get(s); return s; }
-          q.push(n);
-        }
-      }
-      return null;
-    }
     const tileOf = (o) => idx(Math.floor(o.x), Math.floor(o.y));
     const neighbours4 = (i) => { const x = i % W, y = (i - x) / W; return [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].filter(([a, b]) => inMap(a, b)).map(([a, b]) => idx(a, b)); };
     // Walks outward from the bot and returns the first reachable tile that matches, plus the next step towards it.
@@ -1432,6 +1430,7 @@ GAMES.push({
           e.bedI = null; // can't be reached: try another next time
         }
       }
+      if (e.role === 'guard' && !mineOf(e.key, 'post').length) { const empty = items('post').filter((s) => !s.lv && !s.pc.w && !Object.values(clan).some((c) => (c.posts || []).some((m) => m.i === s.i && m.lv === s.lv))).sort((a, b) => dist(a, e) - dist(b, e))[0]; if (empty) assignTo(empty, e.key); } // a guard with no post takes an empty one
       if (e.role === 'guard' && armourCare(e, walkTo, hold)) return;
       // Guards on duty stand watch near the player instead of working. Guards swap day and night shifts each day.
       if (onDuty(e)) {
@@ -1505,7 +1504,7 @@ GAMES.push({
           if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return; }
           hold(); const c = cand.get(near.hit); let took = '';
           for (const k of Object.keys(short)) {
-            const have = c.inv[k] || 0, n = Math.min(short[k] - (stock[k] || 0), Math.max(1, Math.floor(have * 0.05)), have);
+            const have = c.inv[k] || 0, n = Math.min(short[k] - (stock[k] || 0), have); // the whole shortfall in one trip
             if (n > 0) { c.inv[k] -= n; if (!c.inv[k]) delete c.inv[k]; stock[k] = (stock[k] || 0) + n; took += `${n}${ITEMS[k].icon} `; }
           }
           e.chestSkip.set(near.hit, time + 30); e.swing = 0.18;
@@ -1517,17 +1516,16 @@ GAMES.push({
       const surplus = Object.entries(stock).map(([k, n]) => [k, n - (short[k] || 0)]).filter(([, n]) => n > 0);
       const surplusTotal = surplus.reduce((s, [, n]) => s + n, 0);
       if (surplusTotal >= 8 && !(e.chestPutSkip > time)) {
-        const cand = new Map(chests().filter(([i, c]) => (!c.takes || c.takes === 'any') && dist(centreOf(i), lead) < 45));
-        const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
-        if (near) {
+        for (const t of CHEST_TYPES) { // each chest holds one kind of thing: take each kind to a chest of that kind
+          const mine = surplus.filter(([k]) => typeOf(k) === t); if (!mine.length) continue;
+          const cand = new Map(chests().filter(([i, c]) => chestTakes(c, t) && dist(centreOf(i), lead) < 45));
+          const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
+          if (!near) continue;
           if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return; }
-          hold(); const c = cand.get(near.hit); c.inv = c.inv || {}; let put = '';
-          for (const [k, n] of surplus) {
-            c.inv[k] = (c.inv[k] || 0) + n; stock[k] -= n; if (!stock[k]) delete stock[k];
-            put += `${n}${ITEMS[k].icon} `;
-          }
+          hold(); const c = cand.get(near.hit); c.inv = c.inv || {}; c.type = t; let put = '';
+          for (const [k, n] of mine) { c.inv[k] = (c.inv[k] || 0) + n; stock[k] -= n; if (!stock[k]) delete stock[k]; put += `${n}${ITEMS[k].icon} `; }
           e.chestPutSkip = time + 20; e.swing = 0.18;
-          if (put) float(centreOf(near.hit).x, centreOf(near.hit).y - 0.5, `${e.p.label} stored ${put}`, '#d6ffe9');
+          float(centreOf(near.hit).x, centreOf(near.hit).y - 0.5, `${e.p.label} stored ${put}`, '#d6ffe9');
           return;
         }
       }
@@ -1622,13 +1620,13 @@ GAMES.push({
       if (found) { walkTo(found.step); return true; }
       return false;
     }
-    const takesMeat = (c) => !c.takes || c.takes === 'any' || c.takes === 'meat';
+    const takesMeat = (c) => chestTakes(c, 'food');
     function depositMeat(e, lead, walkTo, hold) { // hunters bring raw meat to a chest that takes it
       const cand = new Map(chests().filter(([i, c]) => takesMeat(c) && dist(centreOf(i), lead) < 45));
       const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
       if (!near) return false;
       if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return true; }
-      hold(); const c = cand.get(near.hit); c.inv = c.inv || {}; c.inv.meat = (c.inv.meat || 0) + stock.meat;
+      hold(); const c = cand.get(near.hit); c.inv = c.inv || {}; c.type = 'food'; c.inv.meat = (c.inv.meat || 0) + stock.meat;
       float(centreOf(near.hit).x, centreOf(near.hit).y - 0.5, `${e.p.label} stored ${stock.meat}🥩`, '#d6ffe9'); delete stock.meat; return true;
     }
     function cookChest(e, lead, walkTo, hold) { // cooks turn the raw meat in a chest into cooked meat, in the same chest
@@ -1774,6 +1772,7 @@ GAMES.push({
     function clanTick(list, dt) {
       if ((clanIn -= dt) > 0) return; clanIn = 1;
       reclaimPosts();
+      if (Object.keys(hostStash).length) { const hh = list.find((h) => !h.p.bot && h.p.id === hub.hostId); if (hh) { for (const [k, n] of Object.entries(hostStash)) give(hh, k, n); hostStash = {}; hub.tell(hh.p.id, 'Everything from the old chests is now in your bag'); save(); } }
       for (const e of list) if (e.p.bot && e.preg > 0 && !e.banished && (e.preg -= 1) <= 0) { e.preg = 0; giveBirth(e); }
       const deer = mobs.filter((m) => m.kind === 'deer');
       for (const m of deer) if (m.breed > 0) m.breed -= 1;
@@ -1920,10 +1919,6 @@ GAMES.push({
       }
       return { ...b, level, wait };
     }).filter((b) => b.level < b.n);
-    function planCentre() {
-      const p = housePlan();
-      return p.length ? { x: p.reduce((s, b) => s + b.x + 0.5, 0) / p.length, y: p.reduce((s, b) => s + b.y + 0.5, 0) / p.length } : spawn;
-    }
     // A drawing from a phone: cells [column, row, kind, height] on a 9 x 9 board. The top of the board points the way you face.
     function onPlan(p, cells) {
       const e = [...heroes.values()].find((h) => h.p === p);
@@ -2431,7 +2426,7 @@ GAMES.push({
       }
     }
     return {
-      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, botCard, botAdjust, botOpen: (key) => { if (clan[key]) clan[key].undo = []; }, attrOf: (key) => (clan[key]?.attr ? { ...clan[key].attr, pts: clan[key].ptsDays?.length || 0 } : null), itemLooked, itemCard, itemAdjust, itemTransfer, banishBot, banPlayer, demolishAll, setFly, migrateAction,
+      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, chestRefFor, botCard, botAdjust, botOpen: (key) => { if (clan[key]) clan[key].undo = []; }, attrOf: (key) => (clan[key]?.attr ? { ...clan[key].attr, pts: clan[key].ptsDays?.length || 0 } : null), itemLooked, itemCard, itemAdjust, itemTransfer, banishBot, banPlayer, demolishAll, setFly, migrateAction,
       get ended() { return false; }, endText: '', next() {},
       destroy() { for (const t of pendingTimers) clearTimeout(t); pendingTimers.clear(); save(true); if (typeof removeEventListener === 'function') removeEventListener('beforeunload', onUnload); },
       // Read-only look at the world, for the 3D view.

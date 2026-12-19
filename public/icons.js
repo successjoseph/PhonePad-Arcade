@@ -1,7 +1,6 @@
 // Drawn icons in the game's blocky look. Icons.get('axe') returns an image URL. Add a new icon = add one line to DRAW.
 (function () {
   const P = (x, y, z) => [24 + (x - y) * 17, 31 + (x + y) * 8.5 - z * 20]; // a unit cube seen from the front-left
-  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
   const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, v * f | 0))); return `rgb(${c})`; };
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   function poly(c, pts, col, line = 'rgba(0,0,0,.4)') { c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); c.fillStyle = col; c.fill(); if (line) { c.strokeStyle = line; c.lineWidth = 1; c.stroke(); } }

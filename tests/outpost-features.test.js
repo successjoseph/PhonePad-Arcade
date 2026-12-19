@@ -490,3 +490,22 @@ test('planters form farms, bots spend old points themselves, and a guard reclaim
   for (let k = 0; k < 12 * 420; k++) { base.update(1); h.hp = 10; h.food = 10; h.thirst = 10; for (const q of ['#b1', '#b2', '#b3']) { const bb = v.heroes.get(q); bb.hp = 10; bb.food = 10; bb.thirst = 10; bb.dead = 0; } }
   assert.ok(sum('#b3') > s0, 'points were spent by the bot: ' + s0 + ' -> ' + sum('#b3') + ' (had ' + p0 + ')');
 });
+
+test('chests hold one kind each; old mixed chests are emptied into the host bag once', async () => {
+  const { base, host } = envWithBots(2);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W, i = Math.floor(h.y) * W + Math.floor(h.x) + 1;
+  v.builds.set(i, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top: { k: 'chest', hp: 8, dir: 0, inv: { wood: 5, meat: 2 } } });
+  const snap = JSON.parse(base._test.snapshot()); delete snap.chestTypes;
+  base._test.restore(snap);
+  const c = base.view().builds.get(i).top;
+  assert.equal(JSON.stringify(c.inv), '{}', 'the old mixed chest was emptied');
+  h.inv.wood = 0; h.inv.meat = 0;
+  for (let k = 0; k < 4; k++) base.update(1);
+  assert.ok(base.view().heroes.get('p1').inv.wood >= 5); assert.ok(base.view().heroes.get('p1').inv.meat >= 2);
+  const hh = base.view().heroes.get('p1'); hh.inv.wood = 3; hh.inv.berry = 2; Object.assign(hh, { x: (i % W) + 0.5, y: Math.floor(i / W) + 1.2 });
+  base.chestMove(host, 'wood', 'put', 'all');
+  assert.equal(c.type, 'materials'); assert.equal(c.inv.wood, 3);
+  base.chestMove(host, 'berry', 'put', 'all');
+  assert.ok(!c.inv.berry, 'a materials chest refuses food');
+});
