@@ -77,9 +77,10 @@ GAMES.push({
       const n = w.floaters.length; if (n > seenFloat) { const f = w.floaters[n - 1]; if (/^[+]/.test(f.text || '')) beep(660, 0.09, 'triangle', 0.05, 220); } seenFloat = n;
     }
     // The bag sorts everything into tabs by what it is, so new items find their own place.
-    const TABS = ['Tools', 'Build', 'Food', 'Materials', 'Chest'];
+    const TABS = ['Tools', 'Build', 'Food', 'Materials', 'Chest', 'Clan'];
     const tabOf = (it) => (!it ? 1 : it.build ? 1 : it.food || it.heal ? 2 : it.dmg ? 0 : 3);
     function bagList(v, e, tab) {
+      if (tab === 5) return base.clanList(e.p);
       if (tab === 4) { // the chest next to you: what is in it, then what you carry
         const c = base.chestFor(e.p), out = [];
         if (!c) return [{ kind: 'none', icon: '📦', name: 'Stand next to a chest' }];
@@ -106,7 +107,7 @@ GAMES.push({
     function menuOf(v, e, s) {
       if (s.design) { const keys = brushesOf(v).map((b) => b[0]), br = keys[s.brush] || keys[0]; return { tree: groupTree(BUILD_GROUPS, new Map(keys.map((k) => [k, 0]))), cur: br, open: s.mopen }; }
       const kit = v.kitFor(e);
-      return { tree: groupTree(HOLD_GROUPS, new Map(kit.hold.map((h) => [h.k, h.n])), Object.fromEntries(kit.hold.map((h) => [h.k, h.icon]))), cur: e.sel, open: s.mopen };
+      return { tree: kit.hold.map((h) => ({ id: h.k, icon: h.k, e: h.icon, n: h.n || undefined })), cur: e.sel, open: s.mopen };
     }
     const leavesOf = (tree) => tree.flatMap((t) => t.kids || [t]);
     const nodeOf = (tree, id) => { for (const t of tree) { if (t.id === id) return t; const f = t.kids && nodeOf(t.kids, id); if (f) return f; } return null; };
@@ -234,7 +235,7 @@ GAMES.push({
         if (s.design && e) { s.dirSet = false; s.gx = Math.floor(e.x); s.gy = Math.floor(e.y); s.vx = null; s.k = headingOf(p); s.dir = headingOf(p); s.lv = e.lv || 0; } // centred on you, facing up
         return true;
       }
-      if (b === 'exit') { menu(p, null); return true; }
+      if (b === 'exit') { if (s.orders && s.fromClan) { const tab = s.tab; s.fromClan = false; menu(p, 'bag'); s.tab = tab; } else menu(p, null); return true; }
       if (b === 'qty10' || b === 'qty100' || b === 'qtyall') { s.qty = b === 'qtyall' ? 'all' : +b.slice(3); return true; }
       if (b === 'migrebuild' || b === 'migdemolish' || b === 'migskip' || b === 'migconfirm' || b === 'migback') {
         base.migrateAction(p, b.slice(3));
@@ -245,6 +246,11 @@ GAMES.push({
       if (s.design && (b === 'lvup' || b === 'lvdn')) { s.lv = Kit.clamp((s.lv || 0) + (b === 'lvup' ? 1 : -1), 0, 4); echo(p, s); return true; }
       if (s.design && /^sd[0-4]$/.test(b)) { s.side = +b[2]; echo(p, s); return true; }
       if (b === 'fly') { base.setFly(p); return true; }
+      if (s.orders && s.fromClan && !s.item && (b === 'tabprev' || b === 'tabnext')) { // switch to the next or previous bot
+        const ids = base.clanList(p).filter((c) => c.what === 'bot' || heroOf2(v, c.id)).map((c) => c.id), i = Math.max(0, ids.indexOf(s.target));
+        if (ids.length) { s.target = ids[(i + (b === 'tabnext' ? 1 : ids.length - 1)) % ids.length]; s.cur = 0; }
+        return true;
+      }
       if (s.bag && (b === 'tabprev' || b === 'tabnext')) { s.tab = (s.tab + (b === 'tabnext' ? 1 : TABS.length - 1)) % TABS.length; s.cur = 0; return true; }
       if (s.bag && b === 'pin' && e) {
         const it = bagList(v, e, s.tab)[s.cur];
@@ -294,7 +300,10 @@ GAMES.push({
           }
           else if (b === 'up' && s.cur < 3) s.tabRow = true;
           else if (b === 'enter') {
-            if (it && it.kind === 'clan') base.clanAct(p, it.what, it.id);
+            if (it && it.kind === 'clan') {
+              if (it.what === 'bot' || heroOf2(v, it.id)) { s.target = it.id; s.item = null; s.fromClan = true; const tab = s.tab; menu(p, 'orders'); s.tab = tab; }
+              else base.clanAct(p, it.what, it.id);
+            }
             else if (it && (it.kind === 'take' || it.kind === 'put')) base.chestMove(p, it.k, it.kind, s.qty);
             else if (it && it.kind !== 'have' && it.kind !== 'none') {
               base.onButton(p, (it.kind === 'make' ? 'c' : 's') + it.i);
@@ -1135,7 +1144,7 @@ GAMES.push({
     // The pieces you can build, in one row along the bottom; the pill on the phone moves you onto it.
     // The shared bar, drawn on the laptop: the types along the bottom, and a bar above for each type that is open.
     function drawMenuBar(ctx, q, u, m, color) {
-      const size = 46 * u, gap = 6 * u, rows = [m.tree];
+      const gap = 6 * u, size = Math.min(46 * u, (q.w - 20) / m.tree.length - gap), rows = [m.tree];
       for (const id of m.open || []) { const t = nodeOf(m.tree, id); if (t?.kids) rows.push(t.kids); }
       const holds = (t) => t.kids && t.kids.some((k) => k.id === m.cur);
       rows.forEach((list, depth) => {

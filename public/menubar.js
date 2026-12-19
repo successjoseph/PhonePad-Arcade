@@ -41,6 +41,7 @@
             }
             (depth === 0 ? h.row : h.up).appendChild(bar);
           });
+          const sel = h.row.querySelector('.sel'); if (sel && h.row.scrollWidth > h.row.clientWidth) h.row.scrollLeft = sel.offsetLeft - (h.row.clientWidth - sel.offsetWidth) / 2; // keep the held item in view
         }
       },
     };

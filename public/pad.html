@@ -132,6 +132,7 @@
   #jFloat { display: none; pointer-events: none; z-index: 3; }
   #vTpp.play #jMove { visibility: hidden; }
   #jBar { position: absolute; z-index: 2; display: flex; align-items: center; --slot: 40px; touch-action: none; }
+  #jBarRow { max-width: calc(var(--slot) * 7.2); overflow-x: auto; scrollbar-width: none; display: flex; gap: 4px; } #jBarRow::-webkit-scrollbar { display: none; }
   #jBar .mrow { display: flex; gap: 4px; align-items: center; } body.menuoff #jBar { display: none; }
   .mbar { display: flex; gap: 4px; justify-content: center; }
   #jBar .up { position: absolute; left: 50%; transform: translateX(-50%); bottom: 100%; padding-bottom: 5px; display: flex; flex-direction: column-reverse; gap: 5px; }
@@ -550,8 +551,8 @@
     for (const [k, el] of Object.entries(EL)) {
       const c = cfg[k], sz = c.s * H;
       if (k === 'hot') el.style.setProperty('--slot', sz + 'px'); else { Object.assign(el.style, { width: sz + 'px', height: sz + 'px' }); if (el.classList.contains('rbtn')) el.style.fontSize = sz * 0.5 + 'px'; }
-      const w = el.offsetWidth, h = el.offsetHeight;
-      Object.assign(el.style, { left: Math.max(0, Math.min(W - w, c.x * W)) + 'px', top: Math.max(0, Math.min(H - h, c.y * H)) + 'px' });
+      const w = el.offsetWidth, h = el.offsetHeight, cx = k === 'hot' && c.x === 0.17 ? (1 - w / W) / 2 : c.x; // never moved: centred at the bottom
+      Object.assign(el.style, { left: Math.max(0, Math.min(W - w, cx * W)) + 'px', top: Math.max(0, Math.min(H - h, c.y * H)) + 'px' });
     }
     fit(jA); fit(jB);
   }
