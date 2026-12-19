@@ -203,6 +203,10 @@ function onGame(conn) {
   for (const [id, pad] of pads) if (pad.acct) conn.send(joinMsg(id, pad));
   conn.onmessage = (m) => {
     if (m.t === 'to') pads.get(m.id)?.send(m.msg);
+    else if (m.t === 'kick') {
+      const pad = pads.get(m.id), acc = pad && accounts[pad.acct];
+      if (acc) { acc.phones = acc.phones.filter((p) => p !== m.id); saveAccounts(); signOut(m.id, pad, 'The host banished you'); }
+    }
     else if (m.t === 'accounts') conn.send({ t: 'accounts', list: accountList() });
     else if (m.t === 'resetpin' && accounts[m.key]) {
       delete accounts[m.key].hash; delete accounts[m.key].salt; fails.delete(m.key); saveAccounts();
@@ -220,6 +224,7 @@ function signIn(id, conn, acc) {
   acc.seen = Date.now(); saveAccounts();
   conn.acct = key;
   conn.send({ t: 'auth', ok: true, name: acc.name });
+  if (acc.pad) conn.send({ t: 'padcfg', cfg: acc.pad }); // where this account likes its pad buttons
   if (game) game.send(joinMsg(id, conn));
   else conn.send({ t: 'layout', kind: 'wait', text: 'Waiting for the game screen on the laptop' });
 }
@@ -242,10 +247,21 @@ function onPad(conn, id) {
   conn.onmessage = (m) => {
     if (conn.acct) {
       if (m.t === 'in') game?.send({ t: 'in', id, x: num(m.x), y: num(m.y), x2: num(m.x2), y2: num(m.y2) });
-      else if (m.t === 'btn' && /^[a-z0-9]{1,12}$/.test(m.b)) game?.send({ t: 'btn', id, b: m.b });
+      else if (m.t === 'btn' && /^[a-z0-9:_]{1,24}$/.test(m.b)) game?.send({ t: 'btn', id, b: m.b });
       else if (m.t === 'view') { // where the phone's map is looking
         const within = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) || 0));
         game?.send({ t: 'view', id, x: within(m.x, 0, 512), y: within(m.y, 0, 512), z: within(m.z, 8, 160) });
+      }
+      else if (m.t === 'padcfg') { // the pad layout belongs to the account, not the phone
+        const acc = accounts[conn.acct];
+        if (!acc) return;
+        if (!m.cfg) delete acc.pad;
+        else {
+          const f01 = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) || 0)), out = {};
+          for (const k of ['move', 'A', 'B', 'hot', 'bFly', 'bBag', 'bBuild', 'bMap']) if (m.cfg[k]) out[k] = { x: f01(m.cfg[k].x, 0, 1), y: f01(m.cfg[k].y, 0, 1), s: f01(m.cfg[k].s, 0.05, 0.8) };
+          acc.pad = out;
+        }
+        saveAccounts();
       }
       else if (m.t === 'signout') {
         const acc = accounts[conn.acct];

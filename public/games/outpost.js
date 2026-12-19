@@ -6,11 +6,12 @@ GAMES.push({
   icon: '🏕️',
   controls: 'survive',
   minPlayers: 1,
+  fixedBots: 8,
   newWorld: true,
   desc: 'Survive together on a wild island. Gather, make tools and build a camp before dark. Everything is saved.',
 
   create(hub) {
-    const W = 128, H = 88, DAY = 420, R = 0.32, SPEED = 4.2, MAXHP = 10, MAXFOOD = 10, SAVE_EVERY = 30;
+    const W = 128, H = 88, WH = W * H, MAX_LV = 4, WALL_H = 2.2, DAY = 420, R = 0.32, SPEED = 4.2, MAXHP = 10, MAXFOOD = 10, MAXTHIRST = 10, SAVE_EVERY = 30;
     const BASE_BATCH = 4;
     const LEASH_W = 30, LEASH_H = 17; // players can't spread further apart than one screen
     const WATER = 0, SAND = 1, GRASS = 2, FOREST = 3, ROCKY = 4;
@@ -21,57 +22,82 @@ GAMES.push({
       [ORE]: { hits: 4, regrow: 900, solid: true },
       [BUSH]: { hits: 3, regrow: 180, solid: false },
     };
+    // Single source of truth for all buildable pieces (rules, cost, and 2D/3D visual style).
+    const PIECES = {
+      base:      { icon: '🟫', name: 'Wood base',  use: 'place on the ground: everything else is built on a base', slot: 'base',  hp: 24, solid: false,       cost: { wood: 6 },           cat: 'struct', c2: '#a07a4a', c3: [0.62, 0.45, 0.27], leg3: [0.40, 0.28, 0.16] },
+      stonebase: { icon: '⬜', name: 'Stone base', use: 'place on the ground: everything else is built on a base', slot: 'base',  hp: 48, solid: false,       cost: { stone: 6 },          cat: 'struct', c2: '#8d93a3', c3: [0.55, 0.57, 0.62], leg3: [0.40, 0.42, 0.46] },
+      floor:     { icon: '🟨', name: 'Wood floor', use: 'above a wall-supported level: walk on a higher level',    slot: 'floor', hp: 20, solid: false,       cost: { wood: 4 },           cat: 'struct', c2: '#c29354', c3: [0.72, 0.54, 0.32] },
+      roof:      { icon: '🏠', name: 'Roof',       use: 'above a wall-supported room: keeps out rain and dark',    slot: 'roof',  hp: 16, solid: false,       cost: { wood: 4 },           cat: 'struct', c2: '#8f4738', c3: [0.56, 0.28, 0.22] },
+      stairs:    { icon: '🪜', name: 'Stairs',     use: 'on a base or floor: climb up one level',                  slot: 'top',   hp: 16, solid: false,       cost: { wood: 5 },           cat: 'struct', c2: '#9c6b3c', c3: [0.64, 0.45, 0.26], dir: true },
+      wall:      { icon: '🪵', name: 'Wood wall',  use: 'place on the edge of a base or floor',                    slot: 'edge',  hp: 12, solid: true,        cost: { wood: 2 },           cat: 'walls',  c2: '#5b3d22', c3: [0.50, 0.33, 0.19], h: WALL_H, stacks: true },
+      stonewall: { icon: '🧱', name: 'Stone wall', use: 'place on the edge of a base or floor',                    slot: 'edge',  hp: 30, solid: true,        cost: { stone: 2 },          cat: 'walls',  c2: '#cfd3de', c3: [0.50, 0.52, 0.57], h: WALL_H, stacks: true },
+      fence:     { icon: '🌾', name: 'Fence',      use: 'on a base edge: low, you can see over it',                slot: 'edge',  hp: 8,  solid: true,        cost: { wood: 1 },           cat: 'walls',  c2: '#a57b45', c3: [0.55, 0.38, 0.22], h: 0.95 },
+      door:      { icon: '🚪', name: 'Door',       use: 'on a base edge: players pass, creatures don\'t',          slot: 'edge',  hp: 12, solid: 'creatures', cost: { wood: 3 },           cat: 'walls',  c2: '#ffd166', c3: [0.86, 0.62, 0.34], h: WALL_H },
+      fire:      { icon: '🔥', name: 'Campfire',   use: 'place: light that burns creatures',                       slot: 'top',   hp: 10, solid: true,        cost: { wood: 5, stone: 3 }, cat: 'stations', c2: '#ff9f1c', c3: [0.95, 0.62, 0.12], light: 5.5 },
+      bed:       { icon: '🛏️', name: 'Bed',        use: 'place: you wake up and sleep here',                       slot: 'top',   hp: 8,  solid: false,       cost: { wood: 6, fiber: 5 }, cat: 'stations', c2: '#8c2f39', c3: [0.55, 0.18, 0.22], dir: true },
+      chest:     { icon: '📦', name: 'Chest',      use: 'on a base: stores things',                                slot: 'top',   hp: 20, solid: true,        cost: { wood: 8, stone: 2 }, cat: 'stations', c2: '#7a5230', c3: [0.50, 0.33, 0.19], dir: true },
+      post:      { icon: '🗼', name: 'Guard post', use: 'on a base: guards on duty stand watch here',               slot: 'top',   hp: 30, solid: true,        cost: { wood: 10, stone: 4 }, cat: 'stations', c2: '#c9a25f', c3: [0.55, 0.38, 0.22] },
+      cook:      { icon: '🍲', name: 'Cooking station', use: 'on a base: cook meat and make stew',                 slot: 'top',   hp: 20, solid: true,        cost: { stone: 6, wood: 4 }, cat: 'stations', c2: '#d27a52', c3: [0.62, 0.34, 0.26], dir: true },
+      plot:      { icon: '🌱', name: 'Planter',    use: 'on a base: grows vegetables, hit it when ripe',           slot: 'top',   hp: 8,  solid: false,       cost: { wood: 3, fiber: 2 }, cat: 'stations', c2: '#6b4a2b', c3: [0.36, 0.24, 0.14] },
+      bench:     { icon: '🛠️', name: 'Workbench',  use: 'on a base: craft gear and building parts',                slot: 'top',   hp: 16, solid: true,        cost: { wood: 6, stone: 2 }, cat: 'stations', c2: '#b07d48', c3: [0.62, 0.42, 0.23], dir: true },
+      well:      { icon: '🪣', name: 'Well',       use: 'on a base: drink fresh water',                            slot: 'top',   hp: 16, solid: true,        cost: { stone: 6, wood: 4 }, cat: 'stations', c2: '#4cc9f0', c3: [0.18, 0.49, 0.82] },
+    };
     const ITEMS = {
       hand: { icon: '✋', name: 'Hands', dmg: 1, reach: 1.1, cool: 0.45, use: 'hit and gather' },
       axe: { icon: '🪓', name: 'Axe', dmg: 2, reach: 1.2, cool: 0.4, tool: 'axe', use: 'chops 3× faster' },
       pick: { icon: '⛏️', name: 'Pickaxe', dmg: 2, reach: 1.2, cool: 0.4, tool: 'pick', use: 'mines rock and iron' },
+      ironaxe: { icon: '⚒️', name: 'Iron axe', dmg: 4, reach: 1.2, cool: 0.35, tool: 'axe', tier: 1, use: 'chops 5× faster' },
+      ironpick: { icon: '⛏️', name: 'Iron pickaxe', dmg: 4, reach: 1.2, cool: 0.35, tool: 'pick', tier: 1, use: 'mines 5× faster' },
+      rod: { icon: '🎣', name: 'Fishing rod', dmg: 1, reach: 1.2, cool: 0.8, tool: 'rod', use: 'face the water and cast' },
+      armor: { icon: '🛡️', name: 'Iron armour', use: 'worn: softens every hit' },
       spear: { icon: '🔱', name: 'Spear', dmg: 3, reach: 1.7, cool: 0.5, use: 'fight from further away' },
       sword: { icon: '🗡️', name: 'Iron sword', dmg: 5, reach: 1.4, cool: 0.35, use: 'fight' },
       torch: { icon: '🕯️', name: 'Torch', dmg: 1, reach: 1.1, cool: 0.45, light: 4.5, use: 'lights the dark' },
-      base: { icon: '🟫', name: 'Wood base', build: true, use: 'place on the ground: everything else is built on a base' },
-      stonebase: { icon: '⬜', name: 'Stone base', build: true, use: 'place on the ground: everything else is built on a base' },
-      chest: { icon: '📦', name: 'Chest', build: true, use: 'on a base: stores things. Bots take a little (5%) for building' },
-      wall: { icon: '🚧', name: 'Wood wall', build: true, use: 'place on the edge of a base' },
-      door: { icon: '🚪', name: 'Door', build: true, use: 'on a base edge: players pass, creatures don\'t' },
-      stonewall: { icon: '🧱', name: 'Stone wall', build: true, use: 'place on the edge of a base' },
-      fire: { icon: '🔥', name: 'Campfire', build: true, use: 'place: light that burns creatures' },
-      bed: { icon: '🛏️', name: 'Bed', build: true, use: 'place: you wake up here' },
-      berry: { icon: '🫐', name: 'Berries', food: 1, use: 'eat' },
+      ...Object.fromEntries(Object.entries(PIECES).map(([k, v]) => [k, { icon: v.icon, name: v.name, build: true, use: v.use }])),
+      veg: { icon: '🥕', name: 'Vegetables', food: 2, thirst: 0.5, use: 'eat' },
+      fish: { icon: '🐟', name: 'Fish', food: 3, use: 'eat' },
+      berry: { icon: '🫐', name: 'Berries', food: 1, thirst: 1, use: 'eat' },
       meat: { icon: '🥩', name: 'Raw meat', food: 1, use: 'eat, or cook at a fire' },
       cooked: { icon: '🍖', name: 'Cooked meat', food: 4, heal: 1, use: 'eat' },
+      stew: { icon: '🍲', name: 'Hot stew', food: 6, heal: 2, thirst: 2, use: 'eat' },
       bandage: { icon: '🩹', name: 'Bandage', heal: 3, use: 'heal' },
       wood: { icon: '🪵', name: 'Wood' },
       stone: { icon: '🪨', name: 'Stone' },
       fiber: { icon: '🌿', name: 'Fiber' },
       metal: { icon: '🔩', name: 'Iron' },
     };
-    const TOOLS = ['axe', 'pick', 'spear', 'sword', 'torch'];
-    const BUILD = {
-      base: { hp: 24, solid: false, slot: 'base', cost: { wood: 6 } },
-      stonebase: { hp: 48, solid: false, slot: 'base', cost: { stone: 6 } },
-      wall: { hp: 12, solid: true, slot: 'edge', cost: { wood: 2 } },
-      door: { hp: 12, solid: 'creatures', slot: 'edge', cost: { wood: 3 } },
-      stonewall: { hp: 30, solid: true, slot: 'edge', cost: { stone: 2 } },
-      chest: { hp: 20, solid: true, slot: 'top', cost: { wood: 8, stone: 2 } },
-      fire: { hp: 10, solid: true, slot: 'top', light: 5.5, cost: { wood: 5, stone: 3 } },
-      bed: { hp: 8, solid: false, slot: 'top', cost: { wood: 6, fiber: 5 } },
-    };
+    const TOOLS = ['axe', 'pick', 'spear', 'sword', 'torch', 'ironaxe', 'ironpick', 'rod', 'armor'];
+    const BUILD = PIECES;
     const RECIPES = [
       { k: 'axe', cost: { wood: 3, stone: 2 } },
       { k: 'pick', cost: { wood: 3, stone: 3 } },
-      { k: 'spear', cost: { wood: 3, stone: 1, fiber: 2 } },
+      { k: 'bench', cost: BUILD.bench.cost },
+      { k: 'spear', cost: { wood: 3, stone: 1, fiber: 2 }, near: 'bench' },
       { k: 'torch', cost: { wood: 2, fiber: 2 } },
       { k: 'fire', cost: BUILD.fire.cost },
       { k: 'base', cost: { wood: BUILD.base.cost.wood * BASE_BATCH } },
-      { k: 'stonebase', cost: { stone: BUILD.stonebase.cost.stone * BASE_BATCH } },
-      { k: 'chest', cost: BUILD.chest.cost },
-      { k: 'wall', cost: BUILD.wall.cost },
-      { k: 'door', cost: BUILD.door.cost },
-      { k: 'bed', cost: BUILD.bed.cost },
-      { k: 'stonewall', cost: BUILD.stonewall.cost },
+      { k: 'stonebase', cost: { stone: BUILD.stonebase.cost.stone * BASE_BATCH }, near: 'bench' },
+      { k: 'chest', cost: BUILD.chest.cost, near: 'bench' },
+      { k: 'wall', cost: BUILD.wall.cost, near: 'bench' },
+      { k: 'door', cost: BUILD.door.cost, near: 'bench' },
+      { k: 'bed', cost: BUILD.bed.cost, near: 'bench' },
+      { k: 'well', cost: BUILD.well.cost, near: 'bench' },
+      { k: 'stonewall', cost: BUILD.stonewall.cost, near: 'bench' },
+      { k: 'floor', cost: BUILD.floor.cost, near: 'bench' },
+      { k: 'roof', cost: BUILD.roof.cost, near: 'bench' },
+      { k: 'stairs', cost: BUILD.stairs.cost, near: 'bench' },
       { k: 'bandage', cost: { fiber: 3 } },
       { k: 'cooked', cost: { meat: 1 }, near: 'fire' },
-      { k: 'sword', cost: { metal: 4, wood: 2 } },
+      { k: 'plot', cost: BUILD.plot.cost, near: 'bench' },
+      { k: 'rod', cost: { wood: 2, fiber: 3 }, near: 'bench' },
+      { k: 'ironaxe', cost: { metal: 3, wood: 2 }, near: 'bench' },
+      { k: 'ironpick', cost: { metal: 3, wood: 2 }, near: 'bench' },
+      { k: 'armor', cost: { metal: 6, fiber: 4 }, near: 'bench' },
+      { k: 'stew', cost: { meat: 1, berry: 2 }, near: 'cook' },
+      { k: 'fence', cost: BUILD.fence.cost, near: 'bench' },
+      { k: 'post', cost: BUILD.post.cost, near: 'bench' },
+      { k: 'cook', cost: BUILD.cook.cost, near: 'bench' },
+      { k: 'sword', cost: { metal: 4, wood: 2 }, near: 'bench' },
     ];
     const MOBS = {
       deer: { r: 0.35, hp: 3, speed: 3.6, color: '#c89f6a', drop: { meat: 2 } },
@@ -80,6 +106,7 @@ GAMES.push({
     };
     // Bot helpers: hit strength, how often they rethink, and how slowly they swing.
     const BOT_DMG = Kit.skill(hub, [1, 2, 3, 4]);
+    let botErrShown = false;
     const BOT_THINK = Kit.skill(hub, [0.5, 0.35, 0.25, 0.15]);
     const BOT_SLOW = Kit.skill(hub, [0.5, 0.25, 0.1, 0]);
     const BOT_YIELD = Kit.skill(hub, [1, 1, 2, 2]);
@@ -92,6 +119,7 @@ GAMES.push({
     // tile -> a base { k, hp, n, edges: {0..3: {k,hp,n}}, top: {k,hp} }, or an old whole-tile block { k, hp, n }
     let buildRev = 0;          // goes up whenever a building changes (the renderer caches by it)
     const builds = new Map();
+    const pendingTimers = new Set();
     for (const m of ['set', 'delete', 'clear']) { const fn = builds[m].bind(builds); builds[m] = (...a) => { buildRev++; return fn(...a); }; }
     let bags = [];             // dropped belongings: { x, y, inv, owner }
     let chars = {};            // saved characters by account key
@@ -100,11 +128,18 @@ GAMES.push({
     const hostTurn = {};
     let custom = null;         // a building drawn on a phone, replacing the starter house
     const STACKS = { wall: true, stonewall: true };
-    const TALL = 10; // wall height limit
+    const TALL = 2; // max walls stacked per level before requiring a floor
+    let deprecatedQueue = [], deprecatedIn = 0, unsupportedList = [], migrateMode = null; // 'prompt' | 'rebuild' | null
     const heroes = new Map();  // account key (bots: bot id) -> hero
     let mobs = [], floaters = [], shake = new Map();
     let field = new Uint16Array(W * H), fieldIn = 0, fireCost = new Uint8Array(W * H), fireDirty = true;
     let saveIn = SAVE_EVERY, savedAt = -1, saving = false, spawnIn = 1, regrowIn = 5, kitIn = 0, lastPhase = '', banner = null;
+    let weather = 'clear', weatherIn = 120;
+    const BOT_ROLES = ['builder', 'lumberjack', 'miner', 'farmer', 'guard', 'guard', 'lumberjack', 'miner'];
+    const ALL_ROLES = ['builder', 'lumberjack', 'miner', 'farmer', 'guard', 'hunter', 'cook'];
+    const CLAN_MAX = 16, BOT_PAL = ['#cfd3e6', '#a3b1ff', '#ffb4a2', '#b5e48c', '#f9c74f', '#90e0ef', '#e0aaff', '#ffd6a5'];
+    let clan = {};             // the bots' lives, by bot id: { n, g: 'm'|'f', role, banished, camp, preg, inv }
+    let banned = {};           // banished players: account -> name
     const cam = { x: W / 2, y: H / 2, s: 30, set: false };
     const idx = (x, y) => y * W + x;
     const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
@@ -159,8 +194,8 @@ GAMES.push({
 
     // ---- Loading and saving ----
     function fresh() {
-      seed = (Math.random() * 2 ** 31) | 0; time = 20;
-      changed.clear(); regrow = []; builds.clear(); bags = []; chars = {}; stock = {}; custom = null; replan();
+      seed = (Math.random() * 2 ** 31) | 0; time = 20; weather = 'clear'; weatherIn = 120;
+      changed.clear(); regrow = []; builds.clear(); bags = []; chars = {}; stock = {}; custom = null; clan = {}; banned = {}; replan();
       generate();
     }
     function restore(d) {
@@ -170,10 +205,13 @@ GAMES.push({
       for (const [i, t, a] of d.changed || []) if (i >= 0 && i < W * H) { nodeT[i] = t; nodeA[i] = a; changed.add(i); }
       regrow = (d.regrow || []).filter((r) => Array.isArray(r));
       builds.clear();
-      for (const [i, k, hp, n = 1, edges, top] of d.builds || []) if (BUILD[k]) {
+      clan = d.clan && typeof d.clan === 'object' ? d.clan : {}; banned = d.banned && typeof d.banned === 'object' ? d.banned : {};
+      for (const [i, k, hp, n = 1, edges, top, levels, own] of d.builds || []) if (BUILD[k]) {
         const b = { k, n, hp: Math.min(hp, BUILD[k].hp * n) };
+        if (own) b.own = own;
         if (BUILD[k].slot === 'base') b.edges = edges || {};
         if (top) b.top = top;
+        if (levels && typeof levels === 'object') b.levels = levels;
         builds.set(i, b);
       }
       custom = Array.isArray(d.plan) ? d.plan : null; replan();
@@ -185,16 +223,35 @@ GAMES.push({
       }
       chars = d.chars || {};
       stock = { ...d.stock };
+      weather = d.weather || 'clear'; weatherIn = +d.weatherIn || 120;
+      scanMigration();
+    }
+    function scanMigration() {
+      deprecatedQueue = [];
+      // Old whole-tile blocks are kept and still work; nothing is removed without the owner asking.
+      unsupportedList = [];
+      for (const [i, b] of builds) {
+        if (!b.levels) continue;
+        for (const lvStr of Object.keys(b.levels).sort((a, b2) => +a - +b2)) {
+          const lv = +lvStr;
+          if (!hasSupport(i, lv)) unsupportedList.push({ i, lv, k: b.levels[lv].k });
+        }
+      }
+      migrateMode = unsupportedList.length ? 'prompt' : null;
     }
     function pack(e) {
-      return { name: e.p.label, x: +e.x.toFixed(2), y: +e.y.toFixed(2), hp: +e.hp.toFixed(2), food: +e.food.toFixed(2), inv: e.inv, sel: e.sel, pins: e.pins, bed: e.bed, dead: e.dead > 0 };
+      return { name: e.p.label, x: +e.x.toFixed(2), y: +e.y.toFixed(2), lv: e.lv || 0, hp: +e.hp.toFixed(2), food: +e.food.toFixed(2), thirst: +(e.thirst ?? MAXTHIRST).toFixed(2), inv: e.inv, sel: e.sel, pins: e.pins, bed: e.bed, dead: e.dead > 0 };
     }
     function snapshot() {
-      for (const e of heroes.values()) if (!e.p.bot) chars[e.key] = pack(e);
+      for (const e of heroes.values()) {
+        if (!e.p.bot) { chars[e.key] = pack(e); continue; }
+        const c = clan[e.key]; if (!c) continue;
+        c.role = e.role; c.stay = !!e.stay; c.kid = e.kidUntil || 0; c.follow = e.follow || null; c.home = e.home || null; c.banished = !!e.banished; c.camp = e.camp || null; c.preg = Math.round(e.preg || 0); c.inv = e.banished ? e.inv : undefined;
+      }
       return JSON.stringify({
-        v: 1, game: 'outpost', seed, time: Math.round(time * 10) / 10,
+        v: 1, game: 'outpost', seed, time: Math.round(time * 10) / 10, weather, weatherIn: Math.round(weatherIn),
         changed: [...changed].map((i) => [i, nodeT[i], nodeA[i]]), regrow,
-        builds: [...builds].map(([i, b]) => [i, b.k, Math.round(b.hp * 10) / 10, b.n || 1, b.edges && Object.keys(b.edges).length ? b.edges : 0, b.top || 0]), bags, bagsRescued, chars, stock, plan: custom,
+        builds: [...builds].map(([i, b]) => [i, b.k, Math.round(b.hp * 10) / 10, b.n || 1, b.edges && Object.keys(b.edges).length ? b.edges : 0, b.top || 0, b.levels && Object.keys(b.levels).length ? b.levels : 0, b.own || 0]), clan, banned, bags, bagsRescued, chars, stock, plan: custom,
       });
     }
     function save(force) {
@@ -208,13 +265,21 @@ GAMES.push({
 
     function start(data) {
       if (data && data.v === 1 && !hub.newWorld) restore(data); else fresh();
+      ensureClanBots();
       ready = true;
       if (hub.newWorld || !data || data.v !== 1) save();
       hub.tellAll(`Day ${dayNum()}: gather wood and stone, and build a fire before dark`);
     }
 
     // ---- Tiles ----
-    function blockedFor(i, creature) {
+    const levelData = (b, lv = 0) => (!b ? null : lv === 0 ? b : b.levels?.[lv] || null);
+    const hasFloorAt = (i, lv = 0) => (lv === 0 ? true : !!builds.get(i)?.levels?.[lv]?.k);
+    const hasStairsAt = (i, lv = 0) => levelData(builds.get(i), lv)?.top?.k === 'stairs';
+    function blockedFor(i, creature, lv = 0) {
+      if (lv > 0) {
+        const ld = levelData(builds.get(i), lv);
+        return !!(ld?.top && BUILD[ld.top.k].solid === true);
+      }
       if (terrain[i] === WATER) return true;
       if (nodeT[i] && NODES[nodeT[i]].solid) return true;
       const b = builds.get(i);
@@ -224,11 +289,11 @@ GAMES.push({
     // Walls sit on the edges of bases (sides: 0 north, 1 east, 2 south, 3 west).
     const SIDE_DX = [0, 1, 0, -1], SIDE_DY = [-1, 0, 1, 0];
     const edgeSolid = (c, creature) => !!c && (BUILD[c.k].solid === true || (BUILD[c.k].solid === 'creatures' && creature));
-    function edgeHit(x, y, r, creature) {
+    function edgeHit(x, y, r, creature, lv = 0) {
       for (let ty = Math.floor(y - r - 0.1); ty <= Math.floor(y + r + 0.1); ty++)
         for (let tx = Math.floor(x - r - 0.1); tx <= Math.floor(x + r + 0.1); tx++) {
           if (!inMap(tx, ty)) continue;
-          const eg = builds.get(idx(tx, ty))?.edges;
+          const eg = levelData(builds.get(idx(tx, ty)), lv)?.edges;
           if (!eg) continue;
           for (const sd in eg) {
             if (!edgeSolid(eg[sd], creature)) continue;
@@ -239,23 +304,28 @@ GAMES.push({
         }
       return false;
     }
-    function wallBetween(a, b) { // a thin wall between two neighbouring tiles (doors are open to players)
+    function edgeBetween(a, b, creature, lv = 0) {
       const dx = (b % W) - (a % W), dy = Math.floor(b / W) - Math.floor(a / W), sd = dx === 1 ? 1 : dx === -1 ? 3 : dy === 1 ? 2 : 0;
-      return edgeSolid(builds.get(a)?.edges?.[sd], false) || edgeSolid(builds.get(b)?.edges?.[(sd + 2) % 4], false);
+      const ea = levelData(builds.get(a), lv)?.edges?.[sd];
+      if (edgeSolid(ea, creature)) return { tile: a, side: sd, piece: ea };
+      const opp = (sd + 2) % 4, eb = levelData(builds.get(b), lv)?.edges?.[opp];
+      if (edgeSolid(eb, creature)) return { tile: b, side: opp, piece: eb };
+      return null;
     }
-    const blockedAt = (x, y, creature) => !inMap(Math.floor(x), Math.floor(y)) || blockedFor(idx(Math.floor(x), Math.floor(y)), creature);
-    function boxBlocked(x, y, r, creature) {
+    const wallBetween = (a, b, lv = 0) => !!edgeBetween(a, b, false, lv); // a thin wall between two neighbouring tiles (doors are open to players)
+    const blockedAt = (x, y, creature, lv = 0) => !inMap(Math.floor(x), Math.floor(y)) || blockedFor(idx(Math.floor(x), Math.floor(y)), creature, lv);
+    function boxBlocked(x, y, r, creature, lv = 0) {
       for (let ty = Math.floor(y - r); ty <= Math.floor(y + r); ty++)
-        for (let tx = Math.floor(x - r); tx <= Math.floor(x + r); tx++) if (!inMap(tx, ty) || blockedFor(idx(tx, ty), creature)) return true;
-      return edgeHit(x, y, r, creature);
+        for (let tx = Math.floor(x - r); tx <= Math.floor(x + r); tx++) if (!inMap(tx, ty) || blockedFor(idx(tx, ty), creature, lv)) return true;
+      return edgeHit(x, y, r, creature, lv);
     }
     // Move in small steps, one axis at a time, so bodies slide along walls.
     function move(e, vx, vy, r, creature) {
-      const n = Math.max(1, Math.ceil(Math.hypot(vx, vy) / 0.1));
+      const n = Math.max(1, Math.ceil(Math.hypot(vx, vy) / 0.1)), lv = e.lv || 0;
       let moved = 0;
       for (let k = 0; k < n; k++) {
-        if (!boxBlocked(e.x + vx / n, e.y, r, creature)) { e.x += vx / n; moved += Math.abs(vx / n); }
-        if (!boxBlocked(e.x, e.y + vy / n, r, creature)) { e.y += vy / n; moved += Math.abs(vy / n); }
+        if (!boxBlocked(e.x + vx / n, e.y, r, creature, lv)) { e.x += vx / n; moved += Math.abs(vx / n); }
+        if (!boxBlocked(e.x, e.y + vy / n, r, creature, lv)) { e.y += vy / n; moved += Math.abs(vy / n); }
       }
       return moved;
     }
@@ -269,8 +339,35 @@ GAMES.push({
         }
       return { ...spawn };
     }
-    const fires = () => [...builds].filter(([, b]) => b.k === 'fire' || b.top?.k === 'fire').map(([i]) => ({ x: (i % W) + 0.5, y: Math.floor(i / W) + 0.5 }));
-    function nearFire(e, d) { return fires().some((f) => dist(f, e) < d); }
+    const stations = (kind) => {
+      const out = [];
+      for (const [i, b] of builds) {
+        if (b.k === kind || b.top?.k === kind) out.push({ i, lv: 0, x: (i % W) + 0.5, y: Math.floor(i / W) + 0.5 });
+        if (b.levels) for (const [lv, l] of Object.entries(b.levels)) if (l.top?.k === kind) out.push({ i, lv: +lv, x: (i % W) + 0.5, y: Math.floor(i / W) + 0.5 });
+      }
+      return out;
+    };
+    const nearStation = (e, kind, d) => stations(kind).some((s) => dist(s, e) < d);
+    const fires = () => stations('fire');
+    // A cooking station cooks like a fire does; a stew needs the station itself.
+    const nearKind = (e, kind, d) => (kind === 'fire' ? nearStation(e, 'fire', d) || nearStation(e, 'cook', d) : nearStation(e, kind, d));
+    const nearFire = (e, d) => nearStation(e, 'fire', d);
+    function nearWater(e, d) {
+      if (nearStation(e, 'well', d)) return true;
+      const r = Math.ceil(d);
+      for (let ty = Math.floor(e.y - r); ty <= Math.floor(e.y + r); ty++)
+        for (let tx = Math.floor(e.x - r); tx <= Math.floor(e.x + r); tx++)
+          if (inMap(tx, ty) && terrain[idx(tx, ty)] === WATER && Math.hypot(tx + 0.5 - e.x, ty + 0.5 - e.y) < d) return true;
+      return false;
+    }
+    function bedAt(e) {
+      for (const s of stations('bed')) if (dist(s, e) < 1.5) return s.i;
+      return null;
+    }
+    const sheltered = (e) => {
+      const b = builds.get(idx(Math.floor(e.x), Math.floor(e.y)));
+      return !!(b?.levels && Object.values(b.levels).some((lv) => lv.k === 'roof' || lv.k === 'floor'));
+    };
 
     // ---- Day and night ----
     const dayNum = () => Math.floor(time / DAY) + 1;
@@ -278,7 +375,8 @@ GAMES.push({
     const isNight = () => clock() >= 290 && clock() < 405;
     function darkness() {
       const c = clock();
-      return c < 270 ? 0 : c < 300 ? ((c - 270) / 30) * 0.86 : c < 400 ? 0.86 : (1 - (c - 400) / 20) * 0.86;
+      const base = c < 270 ? 0 : c < 300 ? ((c - 270) / 30) * 0.86 : c < 400 ? 0.86 : (1 - (c - 400) / 20) * 0.86;
+      return Math.min(0.92, base + (weather === 'storm' ? 0.12 : weather === 'rain' ? 0.05 : 0));
     }
 
     // ---- Heroes (players and bot helpers) ----
@@ -287,14 +385,22 @@ GAMES.push({
       let e = heroes.get(key);
       if (!e) {
         const c = !p.bot && chars[key];
-        e = { key, x: spawn.x, y: spawn.y, hp: MAXHP, food: MAXFOOD - 2, inv: {}, sel: 'hand', bed: null, dead: 0,
-          aim: 0, cool: 0, hurt: 0, swing: 0, think: 0, goal: null, job: null, jobAt: 0, skip: new Map(), kitSent: '', useHeld: false };
+        const botIdx = p.bot ? [...heroes.values()].filter((h) => h.p.bot).length : 0;
+        e = { key, x: spawn.x, y: spawn.y, lv: 0, hp: MAXHP, food: MAXFOOD - 2, thirst: MAXTHIRST - 1, inv: {}, sel: 'hand', bed: null, dead: 0, sleeping: false,
+          role: p.bot ? BOT_ROLES[botIdx % BOT_ROLES.length] : null, gender: null, banished: false, camp: null, preg: 0,
+          aim: 0, cool: 0, hurt: 0, swing: 0, think: 0, stairCool: 0, goal: null, job: null, jobAt: 0, skip: new Map(), kitSent: '', useHeld: false };
+        if (p.bot) {
+          const n = +String(p.id).replace(/\D/g, '') || botIdx + 1;
+          const lf = clan[key] || (clan[key] = { n, g: n % 2 ? 'm' : 'f', role: BOT_ROLES[(n - 1) % BOT_ROLES.length], banished: false, camp: null, preg: 0 });
+          Object.assign(e, { kidUntil: lf.kid || 0, stay: !!lf.stay, follow: lf.follow || null, home: lf.home || null, role: lf.role, gender: lf.g, banished: !!lf.banished, camp: lf.camp || null, preg: lf.preg || 0 });
+          if (lf.inv) e.inv = { ...lf.inv };
+        }
         if (c) {
-          Object.assign(e, { x: c.x, y: c.y, hp: c.hp, food: c.food, inv: { ...c.inv }, sel: c.sel || 'hand', pins: c.pins || [], bed: c.bed ?? null });
+          Object.assign(e, { x: c.x, y: c.y, lv: c.lv || 0, hp: c.hp, food: c.food, thirst: c.thirst ?? MAXTHIRST - 1, inv: { ...c.inv }, sel: c.sel || 'hand', pins: c.pins || [], bed: c.bed ?? null });
           if (c.dead || e.hp <= 0) respawn(e);
           if (blockedAt(e.x, e.y, false)) Object.assign(e, freeNear(e.x, e.y));
         } else if (p.bot) {
-          const lead = [...heroes.values()].find((h) => !h.p.bot) || spawn;
+          const lead = e.banished && e.camp ? e.camp : [...heroes.values()].find((h) => !h.p.bot) || spawn;
           Object.assign(e, freeNear(lead.x + Kit.rand(-1.5, 1.5), lead.y + Kit.rand(-1.5, 1.5)));
         } else Object.assign(e, freeNear(spawn.x + Kit.rand(-1.5, 1.5), spawn.y + Kit.rand(-1.5, 1.5)));
         heroes.set(key, e);
@@ -303,17 +409,19 @@ GAMES.push({
       e.p = p;
       return e;
     }
-    const present = () => hub.roster().filter((p) => p.connected).map(heroFor);
+    const isBanned = (p) => !p.bot && !!banned[p.acct || p.id];
+    const present = () => hub.roster().filter((p) => p.connected && !isBanned(p)).map(heroFor);
     const alive = (list) => list.filter((e) => e.dead <= 0);
     const humansOf = (list) => list.filter((e) => !e.p.bot);
 
     function respawn(e) {
       const bed = e.bed != null && (builds.get(e.bed)?.k === 'bed' || builds.get(e.bed)?.top?.k === 'bed') ? { x: (e.bed % W) + 0.5, y: Math.floor(e.bed / W) + 0.5 } : null;
       if (e.bed != null && !bed) e.bed = null;
-      Object.assign(e, freeNear((bed || spawn).x, (bed || spawn).y), { hp: MAXHP, food: Math.max(e.food, 6), dead: 0, hurt: 1.5 });
+      Object.assign(e, freeNear((bed || spawn).x, (bed || spawn).y), { lv: 0, hp: MAXHP, food: Math.max(e.food, 6), thirst: Math.max(e.thirst ?? MAXTHIRST, 6), sleeping: false, dead: 0, hurt: 1.5 });
     }
     function hurt(e, n) {
       if (e.hurt > 0 || e.dead > 0) return;
+      if ((e.inv?.armor || 0) > 0) { n = n >= 2 ? n - 1 : (Math.random() < 0.5 ? 0 : 1); if (n <= 0) { e.hurt = 0.4; float(e.x, e.y - 0.6, '🛡️', '#cfd3de'); return; } }
       e.hp -= n; e.hurt = 0.7;
       float(e.x, e.y - 0.6, `-${n}`, '#ff6b6b');
       if (e.hp <= 0) die(e);
@@ -332,12 +440,22 @@ GAMES.push({
     function holdables(e) {
       return Object.keys(ITEMS).filter((k) => k === 'hand' || ((e.inv[k] || 0) > 0 && (ITEMS[k].dmg || ITEMS[k].build || ITEMS[k].food || ITEMS[k].heal)));
     }
-    // At nightfall the bots give you everything they are carrying.
+    // At nightfall the bots store what they are carrying in a nearby chest, or hand it to you if there is no chest.
     function handOver(list) {
-      const bot = list.find((e) => e.p.bot), to = bot && botOwner(bot, list);
+      const to = humansOf(list).find((h) => h.p.id === hub.hostId) || humansOf(list)[0];
       if (!to) return;
       const got = Object.entries(stock).filter(([, n]) => n > 0);
       if (!got.length) return;
+      const allChests = chests();
+      if (allChests.length) {
+        const [, chest] = allChests.reduce((best, cur) => (dist(centreOf(cur[0]), to) < dist(centreOf(best[0]), to) ? cur : best));
+        for (const [k, n] of got) chest.inv[k] = (chest.inv[k] || 0) + n;
+        stock = {};
+        const what = got.map(([k, n]) => `${n}${ITEMS[k].icon}`).join(' ');
+        float(to.x, to.y - 1, `Bots stored: ${what}`, '#d6ffe9');
+        hub.tell(to.p.id, `Your bots stored ${what} in a chest`);
+        return;
+      }
       for (const [k, n] of got) give(to, k, n);
       stock = {};
       const what = got.map(([k, n]) => `${n}${ITEMS[k].icon}`).join(' ');
@@ -351,10 +469,24 @@ GAMES.push({
       return best;
     }
 
-    const botOwner = (e, list) => humansOf(list).find((h) => h.p.id === hub.hostId) || nearestHuman(e, list);
+    // Each bot works for one player (shared out evenly); a banished bot works for nobody.
+    const botOwner = (e, list) => {
+      if (e.banished) return null;
+      const hs = humansOf(list).sort((a, b) => (a.key < b.key ? -1 : 1));
+      return hs.length ? hs[(clan[e.key]?.n || 0) % hs.length] : null;
+    };
+    const isHost = (e) => e.p.id === hub.hostId;
+    const nameOfKey = (k) => chars[k]?.name || [...heroes.values()].find((h) => h.key === k)?.p.label || 'another player';
+    function canTouch(e, i) { // buildings belong to whoever put them down; the host may touch anything
+      const o = builds.get(i)?.own;
+      if (!o || o === e.key || isHost(e)) return true;
+      hub.tell(e.p.id, `That belongs to ${nameOfKey(o)}`);
+      return false;
+    }
 
     // Half of what bots collect goes to the host, half into the bots' own stock (which they build with).
     function share(e, got, list) {
+      if (e.banished) { for (const [k, n] of got) give(e, k, n); return; } // a camp bot keeps what it finds
       const to = botOwner(e, list);
       for (const [k, n] of got) for (let u = 0; u < n; u++) {
         hostTurn[k] = !hostTurn[k];
@@ -365,16 +497,55 @@ GAMES.push({
     // ---- Using what you hold ----
     function aimTile(e, d) { return { x: Math.floor(e.x + Math.cos(e.aim) * d), y: Math.floor(e.y + Math.sin(e.aim) * d) }; }
     const foundationCells = (x, y) => [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];
+    // Stairs climb the way you face; chests, ovens and benches turn their front to you.
+    const FACE_YOU = new Set(['chest', 'cook', 'bench']);
+    const facingDir = (k, e) => { const h = Math.round((e.aim || 0) / (Math.PI / 2)) & 3; return FACE_YOU.has(k) ? (h + 1) & 3 : (h + 3) & 3; };
     const sideFacing = (e) => { const c = Math.cos(e.aim), sn = Math.sin(e.aim); return Math.abs(c) > Math.abs(sn) ? (c > 0 ? 3 : 1) : (sn > 0 ? 0 : 2); }; // the edge facing you
     const isBaseAt = (i) => { const b = builds.get(i); return !!b && BUILD[b.k].slot === 'base'; };
-    function whyNot(i, k, side) { // '' when this piece can be built here now
+    function hasWallBelow(i, lv) {
+      if (lv <= 0 || !isBaseAt(i)) return false;
+      const below = levelData(builds.get(i), lv - 1);
+      if (!below) return false;
+      if (Object.values(below.edges || {}).some((e) => e.k === 'wall' || e.k === 'stonewall' || e.k === 'door')) return true;
+      const x = i % W, y = Math.floor(i / W);
+      return [0, 1, 2, 3].some((sd) => {
+        const nx = x + SIDE_DX[sd], ny = y + SIDE_DY[sd];
+        return inMap(nx, ny) && !!levelData(builds.get(idx(nx, ny)), lv - 1)?.edges?.[(sd + 2) % 4];
+      });
+    }
+    // A floor at lv > 0 must be supported by a wall on its own tile below or an adjacent floor at lv that traces to a wall.
+    function hasSupport(i, lv) {
+      if (lv <= 0 || !isBaseAt(i)) return false;
+      if (hasWallBelow(i, lv)) return true;
+      const seen = new Set([i]), q = [i];
+      for (let h = 0; h < q.length && q.length < 256; h++) {
+        const cur = q[h], x = cur % W, y = Math.floor(cur / W);
+        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+          if (!inMap(nx, ny)) continue;
+          const n = idx(nx, ny);
+          if (seen.has(n) || !hasFloorAt(n, lv)) continue;
+          if (hasWallBelow(n, lv)) return true;
+          seen.add(n); q.push(n);
+        }
+      }
+      return false;
+    }
+    function whyNot(i, k, side, lv = 0) { // '' when this piece can be built here now
       const slot = BUILD[k].slot, on = builds.get(i);
       if (terrain[i] === WATER) return "You can't build on water";
       if (slot === 'base') return on ? 'Something is already there' : nodeT[i] ? 'Clear that first' : '';
       if (!isBaseAt(i)) return 'Build a base here first';
-      if (slot === 'top') return on.top ? 'Something is already there' : '';
-      const cur = on.edges?.[side], nx = (i % W) + SIDE_DX[side], ny = Math.floor(i / W) + SIDE_DY[side];
-      const opp = inMap(nx, ny) ? builds.get(idx(nx, ny))?.edges?.[(side + 2) % 4] : null;
+      if (slot === 'floor' || slot === 'roof') {
+        if (lv < 1 || lv > MAX_LV) return `Floors must be between level 1 and ${MAX_LV}`;
+        if (on.levels?.[lv]) return 'A floor or roof is already at that level';
+        if (!hasSupport(i, lv)) return 'Needs a supporting wall below (or an attached wall-supported floor)';
+        return '';
+      }
+      if (lv > 0 && !hasFloorAt(i, lv)) return 'Build a floor at this level first';
+      const ld = levelData(on, lv);
+      if (slot === 'top') return ld?.top ? 'Something is already there' : '';
+      const cur = ld?.edges?.[side], nx = (i % W) + SIDE_DX[side], ny = Math.floor(i / W) + SIDE_DY[side];
+      const opp = inMap(nx, ny) ? levelData(builds.get(idx(nx, ny)), lv)?.edges?.[(side + 2) % 4] : null;
       if (cur) return cur.k === k && STACKS[k] && (cur.n || 1) < TALL ? '' : 'That edge is taken';
       return opp ? 'That edge is taken' : '';
     }
@@ -382,39 +553,61 @@ GAMES.push({
       const t = aimTile(e, 1.3), k = e.sel;
       if (!inMap(t.x, t.y) || !BUILD[k]) return null;
       const i = idx(t.x, t.y), slot = BUILD[k].slot, side = slot === 'edge' ? sideFacing(e) : 4;
+      const lv = (slot === 'floor' || slot === 'roof') ? Math.max(1, e.lv || 0) : (e.lv || 0);
       let why = '';
-      const footprint = slot === 'base' ? foundationCells(t.x, t.y).map(([x, y]) => inMap(x, y) ? idx(x, y) : -1) : null;
+      let footprint = slot === 'base' ? foundationCells(t.x, t.y).map(([x, y]) => inMap(x, y) ? idx(x, y) : -1) : null;
       if (footprint) {
-        for (const tile of footprint) {
-          if (tile < 0) { why = "The four foundation tiles must fit on the island"; break; }
-          why = whyNot(tile, k, side);
-          if (why) break;
+        if (isBaseAt(i)) why = 'A foundation is already there';
+        else if (builds.get(i)) why = 'Something is already there';
+        else {
+          const toFill = [];
+          for (const tile of footprint) {
+            if (tile < 0) { why = "The four foundation tiles must fit on the island"; break; }
+            if (builds.get(tile)?.k === k) continue; // allow filling empty holes next to an existing foundation
+            why = whyNot(tile, k, side, lv);
+            if (why) break;
+            toFill.push(tile);
+          }
+          if (!why && !toFill.length) why = 'A foundation is already there';
+          if (!why) footprint = toFill;
         }
-      } else why = whyNot(i, k, side);
+      } else why = whyNot(i, k, side, lv);
       if (!why && k === 'fire') for (const o of [...heroes.values(), ...mobs]) {
         const cx = Kit.clamp(o.x, t.x, t.x + 1), cy = Kit.clamp(o.y, t.y, t.y + 1);
         if (Math.hypot(o.x - cx, o.y - cy) < (o.r || R) - 0.02 && (o.dead === undefined || o.dead <= 0) && !o.fly) { why = 'Someone is in the way'; break; }
       }
-      const cur = slot === 'edge' ? builds.get(i)?.edges?.[side] : null;
-      return { ...t, i, k, slot, side, footprint, ok: !why, why, level: cur ? cur.n || 1 : 0 };
+      const cur = slot === 'edge' ? levelData(builds.get(i), lv)?.edges?.[side] : null;
+      return { ...t, i, k, slot, side, lv, dir: facingDir(k, e), footprint, ok: !why, why, level: cur ? cur.n || 1 : 0 };
     }
-    function addPiece(i, k, side, whole) { // whole: an old-style whole-tile block (from an older plan or save)
+    function addPiece(i, k, side, whole, lv = 0, dir = 0, own) { // whole: an old-style whole-tile block (from an older plan or save)
       replan();
       const slot = BUILD[k].slot, b = builds.get(i);
       if (whole) { if (b) { b.n = (b.n || 1) + 1; b.hp += BUILD[k].hp; } else builds.set(i, { k, hp: BUILD[k].hp, n: 1 }); }
       else if (slot !== 'base' && !b) return false; // no base there (it was demolished meanwhile)
-      else if (slot === 'base') builds.set(i, { k, hp: BUILD[k].hp, n: 1, edges: {} });
-      else if (slot === 'top') { b.top = { k, hp: BUILD[k].hp }; if (k === 'chest') b.top.inv = {}; }
-      else { b.edges = b.edges || {}; const c = b.edges[side]; if (c) { c.n = (c.n || 1) + 1; c.hp += BUILD[k].hp; } else b.edges[side] = { k, hp: BUILD[k].hp, n: 1 }; }
+      else if (slot === 'base') builds.set(i, { k, hp: BUILD[k].hp, n: 1, edges: {}, ...(own ? { own } : {}) });
+      else if (slot === 'floor' || slot === 'roof') {
+        if (lv < 1 || lv > MAX_LV) return false;
+        b.levels = b.levels || {};
+        if (!b.levels[lv]) b.levels[lv] = { k, hp: BUILD[k].hp, edges: {} };
+      } else {
+        const target = lv > 0 ? b.levels?.[lv] : b;
+        if (!target) return false;
+        if (slot === 'top') { target.top = { k, hp: BUILD[k].hp, dir: dir & 3 }; if (k === 'chest') target.top.inv = {}; if (k === 'plot') target.top.g = 0; }
+        else { target.edges = target.edges || {}; const c = target.edges[side]; if (c) { c.n = (c.n || 1) + 1; c.hp += BUILD[k].hp; } else target.edges[side] = { k, hp: BUILD[k].hp, n: 1 }; }
+      }
       buildRev++; fireDirty = true; fieldIn = 0;
-      for (const h of heroes.values()) if (!h.fly && boxBlocked(h.x, h.y, R, false)) Object.assign(h, freeNear(h.x, h.y)); // step out of the way
+      for (const h of heroes.values()) if (!h.fly && boxBlocked(h.x, h.y, R, false, h.lv || 0)) Object.assign(h, freeNear(h.x, h.y)); // step out of the way
       return true;
     }
-    function addFoundationSet(cells, k) {
+    function addFoundationSet(cells, k, own) {
+      if (!cells || !cells.length) return;
       replan();
-      for (const i of cells) builds.set(i, { k, hp: BUILD[k].hp, n: 1, edges: {} });
-      buildRev++; fireDirty = true; fieldIn = 0;
-      for (const h of heroes.values()) if (!h.fly && boxBlocked(h.x, h.y, R, false)) Object.assign(h, freeNear(h.x, h.y));
+      const placeOne = (i) => {
+        if (!builds.has(i)) builds.set(i, { k, hp: BUILD[k].hp, n: 1, edges: {}, ...(own ? { own } : {}) });
+        buildRev++; fireDirty = true; fieldIn = 0;
+        for (const h of heroes.values()) if (!h.fly && boxBlocked(h.x, h.y, R, false, h.lv || 0)) Object.assign(h, freeNear(h.x, h.y));
+      };
+      for (const tile of cells) placeOne(tile); // all four at once, so a save never catches half a foundation
     }
     function use(e, list) {
       const k = e.inv[e.sel] > 0 || e.sel === 'hand' ? e.sel : 'hand', it = ITEMS[k];
@@ -424,8 +617,8 @@ GAMES.push({
         e.cool = 0.3;
         if (g && !g.ok && g.why) hub.tell(e.p.id, g.why);
         if (!g || !g.ok) return;
-        if (g.slot === 'base') addFoundationSet(g.footprint, k);
-        else addPiece(g.i, k, g.side);
+        if (g.slot === 'base') addFoundationSet(g.footprint, k, e.key);
+        else addPiece(g.i, k, g.side, false, g.lv || 0, g.dir || 0, e.key);
         e.inv[k]--; fireDirty = true; fieldIn = 0;
         if (k === 'bed') { e.bed = g.i; hub.tell(e.p.id, "Bed placed: you'll wake up here"); }
         if (!e.inv[k]) e.sel = 'hand';
@@ -433,12 +626,23 @@ GAMES.push({
       }
       if ((it.food || it.heal) && !it.dmg) {
         e.cool = 0.6;
-        if (it.food && !it.heal && e.food >= MAXFOOD - 0.5) { float(e.x, e.y - 0.7, 'Full', '#9aa0c3'); return; }
+        if (it.food && !it.heal && e.food >= MAXFOOD - 0.5 && (!it.thirst || e.thirst >= MAXTHIRST - 0.5)) { float(e.x, e.y - 0.7, 'Full', '#9aa0c3'); return; }
         if (!it.food && e.hp >= MAXHP) { float(e.x, e.y - 0.7, 'Not hurt', '#9aa0c3'); return; }
         e.inv[k]--;
         e.food = Math.min(MAXFOOD, e.food + (it.food || 0)); e.hp = Math.min(MAXHP, e.hp + (it.heal || 0));
+        if (it.thirst) e.thirst = Math.min(MAXTHIRST, (e.thirst ?? MAXTHIRST) + it.thirst);
         float(e.x, e.y - 0.7, it.icon, '#fff');
         if (!e.inv[k]) e.sel = 'hand';
+        return;
+      }
+      if (k === 'hand' && nearWater(e, 1.9) && (e.thirst ?? MAXTHIRST) < MAXTHIRST - 0.5) {
+        e.cool = 0.5; e.thirst = MAXTHIRST; float(e.x, e.y - 0.7, '💧 Refreshed', '#4cc9f0'); return;
+      }
+      if (k === 'hand' && bedAt(e) != null) {
+        e.cool = 0.5; e.bed = bedAt(e); e.sleeping = !e.sleeping;
+        float(e.x, e.y - 0.7, e.sleeping ? '💤 Sleeping' : '☀️ Awake', '#d6ffe9');
+        if (e.sleeping && clock() < 255) hub.tell(e.p.id, 'Bed set as spawn. Rest here at dusk/night to skip to morning.');
+        else if (e.sleeping) hub.tell(e.p.id, 'Resting in bed (waiting for everyone to sleep to skip night)');
         return;
       }
       swing(e, it, list);
@@ -452,19 +656,46 @@ GAMES.push({
         if (d < reach && (Math.abs(Kit.angDiff(e.aim, a)) < 0.9 || d < 0.35) && d < bd) { bd = d; best = m; }
       }
       if (best) return hitMob(best, dmg, e, list);
+      if (it.tool === 'rod') return fish(e);
       for (const d of [0.55, 0.95, reach]) {
         const t = aimTile(e, d);
         if (!inMap(t.x, t.y)) return;
         const i = idx(t.x, t.y);
         if (nodeT[i]) return gather(e, i, it, list);
+        if (builds.get(i)?.top?.k === 'plot' && builds.get(i).top.g >= 1) return harvest(e, i, list);
         if (builds.has(i)) return; // swings never damage your own buildings; take them down from the bag
       }
+    }
+    // Planters ripen on their own (faster in the rain); hit a ripe one to pick it, and it is replanted at once.
+    let plotIn = 0;
+    const ripe = (i) => builds.get(i)?.top?.k === 'plot' && builds.get(i).top.g >= 1;
+    function harvest(e, i, list) {
+      const top = builds.get(i).top, got = [['veg', e.p.bot ? 3 : 3], ['fiber', 1]];
+      top.g = 0; e.cool = 0.5; e.swing = 0.18; buildRev++; fieldIn = 0;
+      if (e.p.bot) share(e, got, list); else for (const [k, n] of got) give(e, k, n);
+      float((i % W) + 0.5, Math.floor(i / W) + 0.2, got.map(([k, n]) => `+${n} ${ITEMS[k].icon}`).join(' '), '#d6ffe9');
+    }
+    function farm(e, lead, walkTo, hold, list) { // farmers pick ripe planters
+      if (e.role !== 'farmer') return false;
+      const t = stations('plot').filter((q) => !q.lv && ripe(q.i) && dist(q, lead) < 30).sort((a, b) => dist(a, e) - dist(b, e))[0];
+      if (!t) return false;
+      if (dist(t, e) < 1.5) { e.aim = Math.atan2(t.y - e.y, t.x - e.x); if (e.cool <= 0 || e.cool === undefined) harvest(e, t.i, list); hold(); return true; }
+      const found = search(e, (i) => (i !== t.i && dist(centreOf(i), t) < 1.2 ? i : null), 3000);
+      if (found) { walkTo(found.step); return true; }
+      return false;
+    }
+    function fish(e) {
+      let water = false;
+      for (const d of [1.0, 1.6, 2.2]) { const t = aimTile(e, d); if (inMap(t.x, t.y) && terrain[idx(t.x, t.y)] === WATER) { water = true; break; } }
+      if (!water) { if (!e.p.bot) float(e.x, e.y - 0.7, 'Face the water', '#9aa0c3'); return; }
+      float(e.x + Math.cos(e.aim) * 1.6, e.y + Math.sin(e.aim) * 1.6, '〰️', '#9fd8ff');
+      if (Math.random() < 0.35) { give(e, 'fish', 1); float(e.x, e.y - 0.7, '+1 🐟', '#d6ffe9'); }
     }
     function gather(e, i, it, list) {
       const type = nodeT[i], x = (i % W) + 0.5, y = Math.floor(i / W) + 0.5;
       let got = [];
-      if (type === TREE) got = [['wood', e.p.bot ? BOT_YIELD : it.tool === 'axe' ? 3 : 1]];
-      else if (type === ROCK) got = [['stone', e.p.bot ? BOT_YIELD : it.tool === 'pick' ? 3 : 1]];
+      if (type === TREE) got = [['wood', e.p.bot ? BOT_YIELD : it.tool === 'axe' ? (it.tier ? 5 : 3) : 1]];
+      else if (type === ROCK) got = [['stone', e.p.bot ? BOT_YIELD : it.tool === 'pick' ? (it.tier ? 5 : 3) : 1]];
       else if (type === ORE) {
         if (it.tool !== 'pick') { if (!e.p.bot) float(x, y - 0.6, 'Needs a pickaxe', '#ffd166'); return; }
         got = [['metal', 1]];
@@ -483,24 +714,60 @@ GAMES.push({
       }
       return null;
     }
-    const toArr = (b) => [b.x, b.y, b.k, b.n, b.side];
+    const toArr = (b) => {
+      return [b.x, b.y, b.k, b.n, b.side, b.lv || 0, b.dir || 0, b.own || 0];
+    };
     const unplanWhere = (fn) => { replan(); custom = housePlan().filter((b) => !fn(b)).map(toArr); };
-    function refund(e, b) { for (const [k, n] of Object.entries(BUILD[b.k].cost)) { const half = Math.floor((n * (b.n || 1)) / 2); if (half) give(e, k, half); } }
-    // side 0-3: that edge of a base. 4: its furniture, else the whole tile. Returns what was removed, or null.
-    function removeAt(e, i, side) {
+    function refund(e, b, count) {
+      const mult = count ?? (b.n || 1);
+      for (const [k, n] of Object.entries(BUILD[b.k].cost)) { const half = Math.floor((n * mult) / 2); if (half) give(e, k, half); }
+    }
+    // side 0-3: that edge of a base. 4: its furniture, else the whole tile. Demolishing a stacked wall removes 1 layer at a time.
+    function removeAt(e, i, side, lv = 0) {
       const b = builds.get(i);
       if (!b) return null;
       const isBase = BUILD[b.k].slot === 'base';
       let name;
-      if (isBase && side < 4) {
-        const c = b.edges?.[side];
+      const removeEdgeLayer = (edges, matchFn) => {
+        const c = edges?.[side];
         if (!c) return null;
-        refund(e, c); delete b.edges[side]; name = ITEMS[c.k].name; unplanWhere((p) => p.i === i && p.slot === 'edge' && p.side === side);
+        if ((c.n || 1) > 1) {
+          c.n -= 1; c.hp = Math.min(c.hp, BUILD[c.k].hp * c.n);
+          refund(e, c, 1);
+          replan();
+          custom = housePlan().map((p) => (matchFn(p) && p.n > c.n ? toArr({ ...p, n: c.n }) : toArr(p)));
+          replan();
+          return ITEMS[c.k].name + ' (1 layer)';
+        }
+        refund(e, c, 1); delete edges[side]; unplanWhere(matchFn);
+        return ITEMS[c.k].name;
+      };
+      if (isBase && lv > 0) {
+        const lobj = b.levels?.[lv];
+        if (!lobj) return null;
+        if (side < 4) {
+          name = removeEdgeLayer(lobj.edges, (p) => p.i === i && p.lv === lv && p.slot === 'edge' && p.side === side);
+          if (!name) return null;
+        } else if (lobj.top) {
+          refund(e, lobj.top); for (const [k, n] of Object.entries(lobj.top.inv || {})) give(e, k, n); name = ITEMS[lobj.top.k].name; delete lobj.top; unplanWhere((p) => p.i === i && p.lv === lv && p.slot === 'top');
+        } else {
+          refund(e, lobj); for (const c of Object.values(lobj.edges || {})) refund(e, c);
+          if (lobj.top) { refund(e, lobj.top); for (const [k, n] of Object.entries(lobj.top.inv || {})) give(e, k, n); }
+          delete b.levels[lv]; if (!Object.keys(b.levels).length) delete b.levels;
+          name = ITEMS[lobj.k].name; unplanWhere((p) => p.i === i && p.lv >= lv);
+        }
+      } else if (isBase && side < 4) {
+        name = removeEdgeLayer(b.edges, (p) => p.i === i && !p.lv && p.slot === 'edge' && p.side === side);
+        if (!name) return null;
       } else if (isBase && b.top) {
-        refund(e, b.top); for (const [k, n] of Object.entries(b.top.inv || {})) give(e, k, n); name = ITEMS[b.top.k].name; delete b.top; unplanWhere((p) => p.i === i && p.slot === 'top');
+        refund(e, b.top); for (const [k, n] of Object.entries(b.top.inv || {})) give(e, k, n); name = ITEMS[b.top.k].name; delete b.top; unplanWhere((p) => p.i === i && !p.lv && p.slot === 'top');
       } else {
         refund(e, b); for (const c of Object.values(b.edges || {})) refund(e, c);
         if (b.top) { refund(e, b.top); for (const [k, n] of Object.entries(b.top.inv || {})) give(e, k, n); }
+        for (const lobj of Object.values(b.levels || {})) {
+          refund(e, lobj); for (const c of Object.values(lobj.edges || {})) refund(e, c);
+          if (lobj.top) { refund(e, lobj.top); for (const [k, n] of Object.entries(lobj.top.inv || {})) give(e, k, n); }
+        }
         builds.delete(i); name = ITEMS[b.k].name; unplanWhere((p) => p.i === i);
       }
       buildRev++; fireDirty = true; fieldIn = 0;
@@ -508,7 +775,16 @@ GAMES.push({
     }
     // Chests: the list is rebuilt only when buildings change.
     let chestRev = -1, chestList = [];
-    const chests = () => { if (chestRev !== buildRev) { chestRev = buildRev; chestList = [...builds].filter(([, b]) => b.top?.k === 'chest').map(([i, b]) => [i, b.top]); } return chestList; };
+    const chests = () => {
+      if (chestRev !== buildRev) {
+        chestRev = buildRev; chestList = [];
+        for (const [i, b] of builds) {
+          if (b.top?.k === 'chest') chestList.push([i, b.top, 0]);
+          if (b.levels) for (const [lv, l] of Object.entries(b.levels)) if (l.top?.k === 'chest') chestList.push([i, l.top, +lv]);
+        }
+      }
+      return chestList;
+    };
     function chestFor(p) { // the chest next to you, if any
       const e = [...heroes.values()].find((h) => h.p === p);
       if (!e) return null;
@@ -516,19 +792,22 @@ GAMES.push({
       for (const [i, c] of chests()) { const d = Math.hypot((i % W) + 0.5 - e.x, Math.floor(i / W) + 0.5 - e.y); if (d < bd) { bd = d; best = c; } }
       return best;
     }
-    function chestMove(p, k, dir) { // 10 at a time
+    function chestMove(p, k, dir, qty = 10) {
       const e = [...heroes.values()].find((h) => h.p === p), c = chestFor(p);
       if (!e || !c || !ITEMS[k]) return;
-      const from = dir === 'put' ? e.inv : c.inv, to = dir === 'put' ? c.inv : e.inv, n = Math.min(10, from[k] || 0);
-      if (!n) return;
-      from[k] -= n; if (!from[k]) delete from[k];
-      to[k] = (to[k] || 0) + n;
+      if (dir !== 'put') { const ci = chests().find(([, x]) => x === c)?.[0]; if (ci != null && !canTouch(e, ci)) return; }
+      const from = dir === 'put' ? e.inv : c.inv, to = dir === 'put' ? c.inv : e.inv;
+      const amt = qty === 'all' ? (from[k] || 0) : Math.min(+qty || 10, from[k] || 0);
+      if (!amt) return;
+      from[k] -= amt; if (!from[k]) delete from[k];
+      to[k] = (to[k] || 0) + amt;
       if (dir === 'put' && e.sel === k && !e.inv[k]) e.sel = 'hand';
       e.kitSent = ''; kitIn = 0;
     }
     function dismantle(e) {
       const i = facing(e);
       if (i == null) return hub.tell(e.p.id, 'Face a building and stand next to it to take it down');
+      if (!canTouch(e, i)) return;
       const name = removeAt(e, i, sideFacing(e)) || removeAt(e, i, 4);
       float((i % W) + 0.5, Math.floor(i / W), `Took down ${name}: half back`, '#d6ffe9');
     }
@@ -549,67 +828,86 @@ GAMES.push({
         .map(([x, y, k, n]) => [x, y, k, STACKS[k] ? Kit.clamp(n | 0, 1, TALL) : 1]);
       if (!placed.length) return;
       const drawn = new Set(placed.map(([x, y]) => idx(x, y)));
-      custom = [...housePlan().filter((b) => !drawn.has(b.i)).map(toArr), ...placed];
+      const me = [...heroes.values()].find((h) => h.p === p)?.key;
+      custom = [...housePlan().filter((b) => !drawn.has(b.i)).map(toArr), ...placed.map(([x, y, k, n]) => [x, y, k, n, undefined, 0, 0, me || 0])];
       replan();
       for (const h of heroes.values()) h.job = null;
       save();
     }
     // PLACE on the map only draws an outline; the bots gather the materials and build it.
-    function placeAt(p, x, y, k, side) {
+    function placeAt(p, x, y, k, side, lv = 0, dir = 0) {
       if (!ready || !inMap(x, y) || !BUILD[k]) return;
-      const slot = BUILD[k].slot, i = idx(x, y), on = builds.get(i), plan = housePlan(), say = (m) => hub.tell(p.id, m);
+      if (dir < 0) { const h = heroOf(p); dir = h ? facingDir(k, h) : 0; } // -1: face the way the piece should
+      const slot = BUILD[k].slot, i = idx(x, y), on = builds.get(i), plan = housePlan(), say = (m) => hub.tell(p.id, m), ownKey = p.acct || p.id;
+      lv = slot === 'base' ? 0 : (slot === 'floor' || slot === 'roof') ? Math.max(1, lv | 0) : Kit.clamp(lv | 0, 0, MAX_LV);
       if (terrain[i] === WATER) return say("You can't build on water");
       if (slot === 'edge' && !(side >= 0 && side < 4)) return say('Pick a side first');
       if (slot === 'base') {
-        const cells = foundationCells(x, y);
+        if (isBaseAt(i)) return say('A foundation is already there');
+        if (on) return say('Something is already there. DEMOLISH it first.');
+        const cells = foundationCells(x, y), toAdd = [];
         for (const [cx, cy] of cells) {
           if (!inMap(cx, cy)) return say('The four foundation tiles must fit on the island');
           const tile = idx(cx, cy), built = builds.get(tile), pending = plan.find((q) => q.i === tile && q.slot === 'base');
           if (terrain[tile] === WATER) return say("All four foundation tiles must be on dry land");
-          if (built) return say(isBaseAt(tile) ? 'A foundation is already there' : 'Something is already there. DEMOLISH it first.');
+          if (built) {
+            if (built.k === k) continue; // allow filling in a hole next to an existing same-kind foundation
+            return say('Something is already there. DEMOLISH it first.');
+          }
           if (pending && pending.k !== k) return say('A different foundation is already planned there');
+          if (!pending) toAdd.push([cx, cy]);
         }
-        const toAdd = cells.filter(([cx, cy]) => !plan.some((q) => q.i === idx(cx, cy) && q.slot === 'base'));
-        if (!toAdd.length) return say('These four foundation tiles are already planned');
-        custom = [...plan.map(toArr), ...toAdd.map(([cx, cy]) => [cx, cy, k, 1])];
+        if (!toAdd.length) return say('These foundation tiles are already planned');
+        custom = [...plan.map(toArr), ...toAdd.map(([cx, cy]) => [cx, cy, k, 1, undefined, 0, 0, ownKey])];
         replan();
         for (const h of heroes.values()) h.job = null;
-        const needs = Object.entries(BUILD[k].cost).map(([item, n]) => `${n * BASE_BATCH}${ITEMS[item].icon}`).join(' ');
-        say(`Four foundation tiles outlined. Bots will build each (${needs}).`);
+        const needs = Object.entries(BUILD[k].cost).map(([item, n]) => `${n * toAdd.length}${ITEMS[item].icon}`).join(' ');
+        say(`${toAdd.length === 1 ? 'Foundation tile' : toAdd.length + ' foundation tiles'} outlined. Bots will build (${needs}).`);
         save();
         return;
       }
-      const same = (q) => q.i === i && (slot === 'base' ? q.slot === 'base' : slot === 'top' ? q.slot === 'top' : q.slot === 'edge' && q.side === side);
+      const same = (q) => q.i === i && q.lv === lv && (slot === 'base' ? q.slot === 'base' : (slot === 'floor' || slot === 'roof') ? (q.slot === 'floor' || q.slot === 'roof') : slot === 'top' ? q.slot === 'top' : q.slot === 'edge' && q.side === side);
       const planned = plan.find(same);
       if (!isBaseAt(i) && !plan.some((q) => q.i === i && q.slot === 'base')) return say('Place a base on that square first');
-      if (slot === 'top' && (on?.top || planned)) return say('Something is already there');
-      if (slot === 'edge') {
-        const cur = on?.edges?.[side], nx = x + SIDE_DX[side], ny = y + SIDE_DY[side];
-        const opp = inMap(nx, ny) ? builds.get(idx(nx, ny))?.edges?.[(side + 2) % 4] : null;
-        if (opp || (cur && cur.k !== k) || (planned && planned.k !== k)) return say('That edge is taken');
-        if (!STACKS[k] && (cur || planned)) return say('Already placed there');
+      if (slot === 'floor' || slot === 'roof') {
+        if (lv < 1 || lv > MAX_LV) return say(`Floors must be between level 1 and ${MAX_LV}`);
+        if (on?.levels?.[lv] || planned) return say('A floor or roof is already at that level');
+      } else {
+        if (lv > 0 && !hasFloorAt(i, lv) && !plan.some((q) => q.i === i && q.lv === lv && (q.slot === 'floor' || q.slot === 'roof'))) return say('Place a floor at this level first');
+        const ld = levelData(on, lv);
+        if (slot === 'top' && (ld?.top || planned)) return say('Something is already there');
+        if (slot === 'edge') {
+          const cur = ld?.edges?.[side], nx = x + SIDE_DX[side], ny = y + SIDE_DY[side];
+          const opp = inMap(nx, ny) ? levelData(builds.get(idx(nx, ny)), lv)?.edges?.[(side + 2) % 4] : null;
+          if (opp || (cur && cur.k !== k) || (planned && planned.k !== k)) return say('That edge is taken');
+          if (!STACKS[k] && (cur || planned)) return say('Already placed there');
+        }
       }
-      const now = slot === 'edge' ? Math.max(on?.edges?.[side]?.n || 0, planned?.n || 0) : 0, target = STACKS[k] ? now + 1 : 1;
-      if (target > TALL) return say(`Walls stop at ${TALL} high`);
-      custom = [...plan.filter((q) => !same(q)).map(toArr), [x, y, k, target, slot === 'base' ? undefined : slot === 'top' ? 4 : side]];
+      const ld = levelData(on, lv);
+      const now = slot === 'edge' ? Math.max(ld?.edges?.[side]?.n || 0, planned?.n || 0) : 0, target = STACKS[k] ? now + 1 : 1;
+      if (target > TALL) return say(`Walls stop at ${TALL} high (add a floor to go higher)`);
+      const entry = [x, y, k, target, slot === 'base' ? undefined : (slot === 'top' || slot === 'floor' || slot === 'roof') ? 4 : side, lv, dir & 3, ownKey];
+      custom = [...plan.filter((q) => !same(q)).map(toArr), entry];
       replan();
       for (const h of heroes.values()) h.job = null;
       const needs = Object.entries(BUILD[k].cost).map(([item, n]) => `${n}${ITEMS[item].icon}`).join(' ');
-      say(`Outline${STACKS[k] ? ' ' + target + ' high' : ''} placed. Bots will build it (${needs}).`);
+      say(`Outline${lv ? ' L' + (lv + 1) : ''}${STACKS[k] ? ' ' + target + ' high' : ''} placed. Bots will build it (${needs}).`);
       save();
     }
     // Demolish what's under the cursor: an edge (side 0-3) or the middle (4): built (half back) or just an outline.
-    function demolishAt(p, x, y, side = 4) {
+    function demolishAt(p, x, y, side = 4, lv = 0) {
       const e = [...heroes.values()].find((h) => h.p === p);
       if (!ready || !e || !inMap(x, y)) return;
       const i = idx(x, y), b = builds.get(i), plan = housePlan();
-      const outline = side < 4 ? plan.find((q) => q.i === i && q.slot === 'edge' && q.side === side) : plan.find((q) => q.i === i && q.slot === 'top' && !b?.top);
-      if (side === 4 && outline) { unplanWhere((q) => q.i === i && q.slot === 'top'); hub.tell(p.id, 'Outline removed'); for (const h of heroes.values()) h.job = null; return; }
-      const name = b ? removeAt(e, i, side) : null;
+      const ld = levelData(b, lv);
+      const outline = side < 4 ? plan.find((q) => q.i === i && q.lv === lv && q.slot === 'edge' && q.side === side) : plan.find((q) => q.i === i && q.lv === lv && q.slot === 'top' && !ld?.top);
+      if (side === 4 && outline) { unplanWhere((q) => q.i === i && q.lv === lv && q.slot === 'top'); hub.tell(p.id, 'Outline removed'); for (const h of heroes.values()) h.job = null; return; }
+      if (b && !canTouch(e, i)) return;
+      const name = b ? removeAt(e, i, side, lv) : null;
       if (name) { for (const h of heroes.values()) h.job = null; return hub.tell(p.id, `Demolished ${name.toLowerCase()}: half back`); }
-      const rest = outline || (side === 4 ? plan.find((q) => q.i === i) : null);
+      const rest = outline || (side === 4 ? plan.find((q) => q.i === i && q.lv === lv) : null);
       if (!rest) return hub.tell(p.id, 'Nothing there');
-      unplanWhere((q) => q.i === i && (side < 4 ? q.slot === 'edge' && q.side === side : true));
+      unplanWhere((q) => q.i === i && q.lv === lv && (side < 4 ? q.slot === 'edge' && q.side === side : true));
       for (const h of heroes.values()) h.job = null;
       hub.tell(p.id, 'Outline removed');
     }
@@ -638,11 +936,11 @@ GAMES.push({
       const r = RECIPES[n];
       if (!r) return;
       if (TOOLS.includes(r.k) && e.inv[r.k] > 0) return hub.tell(e.p.id, `You already have a ${ITEMS[r.k].name.toLowerCase()}`);
-      if (r.near === 'fire' && !nearFire(e, 2.6)) return hub.tell(e.p.id, 'Stand next to a campfire to cook');
+      if (r.near && !nearKind(e, r.near, 2.6)) return hub.tell(e.p.id, r.near === 'fire' ? 'Stand next to a campfire to cook' : r.near === 'cook' ? 'Stand next to a cooking station' : 'Stand next to a workbench to make that');
       if (!has(e, r.cost)) return hub.tell(e.p.id, `Not enough for ${ITEMS[r.k].name.toLowerCase()}`);
       for (const [k, c] of Object.entries(r.cost)) e.inv[k] -= c;
       give(e, r.k, 1);
-      if (TOOLS.includes(r.k) || ITEMS[r.k].build) e.sel = r.k;
+      if ((TOOLS.includes(r.k) && r.k !== 'armor') || ITEMS[r.k].build) e.sel = r.k;
       float(e.x, e.y - 0.8, `Made ${ITEMS[r.k].icon}`, '#fff');
       hub.tell(e.p.id, `Made: ${ITEMS[r.k].name}`);
     }
@@ -651,13 +949,13 @@ GAMES.push({
       const craftList = RECIPES.map((r) => ({
         k: r.k, icon: ITEMS[r.k].icon, name: ITEMS[r.k].name,
         cost: Object.entries(r.cost).map(([k, n]) => `${n}${ITEMS[k].icon}`).join(' '),
-        ok: has(e, r.cost) && !(TOOLS.includes(r.k) && e.inv[r.k] > 0) && (!r.near || nearFire(e, 2.6)),
-        note: TOOLS.includes(r.k) && e.inv[r.k] > 0 ? 'you have one' : r.near ? 'next to a fire' : '',
+        ok: has(e, r.cost) && !(TOOLS.includes(r.k) && e.inv[r.k] > 0) && (!r.near || nearKind(e, r.near, 2.6)),
+        note: TOOLS.includes(r.k) && e.inv[r.k] > 0 ? 'you have one' : r.near === 'fire' ? 'next to a fire' : r.near === 'cook' ? 'at a cooking station' : r.near === 'bench' ? 'next to a workbench' : '',
       }));
       const f = facing(e);
       craftList.push({ icon: '🔨', name: 'Take down', cost: f != null ? ITEMS[builds.get(f).k].name + ': get half back' : 'face a building first', ok: f != null, note: '' });
       const inv = Object.entries(e.inv).filter(([, n]) => n > 0).map(([k, n]) => ({ icon: ITEMS[k].icon, name: ITEMS[k].name, n }));
-      return { t: 'kit', hp: Math.ceil(e.hp), food: Math.ceil(e.food), hold, craft: craftList, inv };
+      return { t: 'kit', hp: Math.ceil(e.hp), food: Math.ceil(e.food), thirst: Math.ceil(e.thirst ?? MAXTHIRST), hold, craft: craftList, inv };
     }
 
     // ---- Creatures ----
@@ -682,7 +980,9 @@ GAMES.push({
             if (!inMap(nx, ny)) continue;
             const n = idx(nx, ny);
             if (terrain[n] === WATER || (nodeT[n] && NODES[nodeT[n]].solid)) continue;
-            const nd = d + 1 + (builds.has(n) && BUILD[builds.get(n).k].solid ? 8 : 0) + fireCost[n];
+            const b = builds.get(n);
+            const solidTile = b && (BUILD[b.k].solid || (b.top && BUILD[b.top.k].solid === true));
+            const nd = d + 1 + (solidTile ? 8 : 0) + (edgeBetween(i, n, true) ? 8 : 0) + fireCost[n];
             if (nd < field[n]) { field[n] = nd; (buckets[nd] = buckets[nd] || []).push(n); }
           }
         }
@@ -735,11 +1035,27 @@ GAMES.push({
             if (v < bd) { bd = v; best = { x: nx, y: ny }; }
           }
           if (best) {
-            const bi = idx(best.x, best.y), b = builds.get(bi);
-            if (b && BUILD[b.k].solid) {
+            const hereIdx = idx(x, y), bi = idx(best.x, best.y), b = builds.get(bi), edge = edgeBetween(hereIdx, bi, true);
+            if (edge) {
+              const ex = (x + best.x + 1) / 2, ey = (y + best.y + 1) / 2;
+              if (Math.hypot(ex - m.x, ey - m.y) < m.r + 0.55) {
+                if (m.cool <= 0) {
+                  m.cool = 0.9; edge.piece.hp -= k.dmg || 1; shake.set(edge.tile, 0.15);
+                  if (edge.piece.hp <= 0) { delete builds.get(edge.tile).edges[edge.side]; buildRev++; fireDirty = true; fieldIn = 0; float(ex, ey, 'Broken!', '#ff6b6b'); }
+                }
+              } else { vx = ex - m.x; vy = ey - m.y; }
+            } else if (b && (BUILD[b.k].solid || (b.top && BUILD[b.top.k].solid === true))) {
               const bx = best.x + 0.5, by = best.y + 0.5;
               if (Math.hypot(bx - m.x, by - m.y) < 1.05 + 0.1) {
-                if (m.cool <= 0) { m.cool = 0.9; b.hp -= k.dmg || 1; shake.set(bi, 0.15); if (b.hp <= 0) { builds.delete(bi); fireDirty = true; fieldIn = 0; float(bx, by, 'Broken!', '#ff6b6b'); } }
+                if (m.cool <= 0) {
+                  m.cool = 0.9;
+                  const hit = b.top && BUILD[b.top.k].solid === true ? b.top : b;
+                  hit.hp -= k.dmg || 1; shake.set(bi, 0.15);
+                  if (hit.hp <= 0) {
+                    if (hit === b.top) delete b.top; else builds.delete(bi);
+                    buildRev++; fireDirty = true; fieldIn = 0; float(bx, by, 'Broken!', '#ff6b6b');
+                  }
+                }
               } else { vx = bx - m.x; vy = by - m.y; }
             } else { vx = best.x + 0.5 - m.x; vy = best.y + 0.5 - m.y; }
           } else if (target) { vx = target.x - m.x; vy = target.y - m.y; }
@@ -777,7 +1093,10 @@ GAMES.push({
     }
     function sightLine(a, b) {
       const n = Math.ceil(dist(a, b) / 0.25);
-      for (let i = 1; i < n; i++) if (blockedAt(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, true)) return false;
+      for (let i = 1; i < n; i++) {
+        const px = a.x + ((b.x - a.x) * i) / n, py = a.y + ((b.y - a.y) * i) / n;
+        if (blockedAt(px, py, true) || edgeHit(px, py, 0.12, true)) return false;
+      }
       return true;
     }
 
@@ -804,6 +1123,7 @@ GAMES.push({
     // Walks outward from the bot and returns the first reachable tile that matches, plus the next step towards it.
     function search(e, match, limit = 1400) {
       const start = tileOf(e), from = new Map([[start, -1]]), q = [start];
+      const botTiles = new Set(others(e).map(tileOf));
       for (let h = 0; h < q.length; h++) {
         const i = q[h], hit = match(i);
         if (hit !== null) {
@@ -811,7 +1131,50 @@ GAMES.push({
           return { step, hit };
         }
         if (q.length >= limit) continue;
-        for (const n of neighbours4(i)) if (!from.has(n) && !blockedFor(n, false) && !wallBetween(i, n)) { from.set(n, i); q.push(n); } // doors count as open
+        for (const n of neighbours4(i)) {
+          if (from.has(n) || blockedFor(n, false) || wallBetween(i, n)) continue;
+          if (i === start && botTiles.has(n)) continue;
+          from.set(n, i); q.push(n);
+        }
+      }
+      // Fallback: if all first steps were blocked by other bots, allow stepping through them.
+      if (botTiles.size) {
+        const from2 = new Map([[start, -1]]), q2 = [start];
+        for (let h = 0; h < q2.length; h++) {
+          const i = q2[h], hit = match(i);
+          if (hit !== null) { let step = i; while (from2.get(step) !== start && from2.get(step) !== -1) step = from2.get(step); return { step, hit }; }
+          if (q2.length >= limit) continue;
+          for (const n of neighbours4(i)) if (!from2.has(n) && !blockedFor(n, false) && !wallBetween(i, n)) { from2.set(n, i); q2.push(n); }
+        }
+      }
+      return null;
+    }
+    // Multi-level search: state = lv * WH + tile.
+    function searchLv(e, match, limit = 2500) {
+      const startLv = e.lv || 0, start = startLv * WH + tileOf(e), from = new Map([[start, -1]]), q = [start];
+      const botStates = new Set(others(e).map((o) => (o.lv || 0) * WH + tileOf(o)));
+      for (let h = 0; h < q.length; h++) {
+        const st = q[h], lv = Math.floor(st / WH), i = st % WH, hit = match(i, lv);
+        if (hit !== null) {
+          let step = st; while (from.get(step) !== start && from.get(step) !== -1) step = from.get(step);
+          return { step: step % WH, stepLv: Math.floor(step / WH), hit };
+        }
+        if (q.length >= limit) continue;
+        for (const n of neighbours4(i)) {
+          const ns = lv * WH + n;
+          if (from.has(ns) || blockedFor(n, false, lv) || wallBetween(i, n, lv)) continue;
+          if (lv > 0 && !hasFloorAt(n, lv) && !hasStairsAt(n, lv - 1)) continue;
+          if (st === start && botStates.has(ns)) continue;
+          from.set(ns, st); q.push(ns);
+        }
+        if (lv < MAX_LV && hasStairsAt(i, lv) && (hasFloorAt(i, lv + 1) || neighbours4(i).some((n) => hasFloorAt(n, lv + 1)))) {
+          const up = (lv + 1) * WH + i;
+          if (!from.has(up)) { from.set(up, st); q.push(up); }
+        }
+        if (lv > 0 && hasStairsAt(i, lv - 1)) {
+          const dn = (lv - 1) * WH + i;
+          if (!from.has(dn)) { from.set(dn, st); q.push(dn); }
+        }
       }
       return null;
     }
@@ -822,21 +1185,113 @@ GAMES.push({
     const botCap = () => Infinity; // the bots can store any amount
     const roomFor = (n) => GIVES[nodeT[n]].some((k) => (stock[k] || 0) < botCap());
     function botThink(e, list) {
-      const lead = botOwner(e, list), inp = { x: 0, y: 0, x2: 0, y2: 0 };
+      const inp = { x: 0, y: 0, x2: 0, y2: 0 };
       e.p.input = inp; e.goal = null;
-      if (!lead) return;
-      if (dist(e, lead) > (e.hunting ? 60 : 48)) { Object.assign(e, freeNear(lead.x + Kit.rand(-2, 2), lead.y + Kit.rand(-2, 2))); e.job = null; return; }
-      const walkTo = (step) => { e.goal = centreOf(step); };
+      if (e.banished) return campThink(e, list, inp);
+      // Bots live their own lives round a home spot. Only a bot someone asked to follow them follows.
+      if (!e.home) e.home = { x: e.x, y: e.y };
+      const who = e.follow ? humansOf(list).find((h) => h.key === e.follow) : null, following = !!who;
+      const lead = who || e.home;
+      if (e.stay) { e.holdUntil = time + 1.2; e.job = null; return; } // told to wait here
+      if (following && dist(e, lead) > (e.hunting ? 60 : 48)) { Object.assign(e, freeNear(lead.x + Kit.rand(-2, 2), lead.y + Kit.rand(-2, 2))); e.job = null; return; }
+      const hold = () => { e.holdUntil = time + 1.2; }; // busy at a bed, chest or work spot: don't get pushed away
+      const walkTo = (step, stepLv) => {
+        if (stepLv !== undefined && stepLv !== (e.lv || 0) && step === tileOf(e)) { e.lv = stepLv; e.stairCool = 0.55; }
+        e.goal = centreOf(step);
+      };
       const face = (o) => { e.aim = Math.atan2(o.y - e.y, o.x - e.x); inp.x2 = Math.cos(e.aim) * 0.4; inp.y2 = Math.sin(e.aim) * 0.4; };
 
+      // 0. Badly hurt (under 40%): back off to a fire or to the player and rest until nearly healed.
+      if (e.hp < MAXHP * 0.4) e.resting = true; else if (e.hp >= MAXHP * 0.75) e.resting = false;
+      if (e.resting && e.food >= 4 && (e.thirst ?? MAXTHIRST) >= 4 && !mobs.some((m) => m.kind !== 'deer' && dist(m, e) - m.r < 1.4)) {
+        const fs0 = fires().filter((q) => !q.lv).sort((a, b) => dist(a, e) - dist(b, e))[0];
+        const refuge = fs0 && dist(fs0, e) < 25 ? fs0 : lead;
+        if (dist(refuge, e) > 2.2) {
+          const found = search(e, (i) => (dist(centreOf(i), refuge) < 2.2 ? i : null), 3000);
+          if (found) { walkTo(found.step); return; }
+        }
+        hold(); e.job = null;
+        if (isNight() && bedAt(e) != null) e.sleeping = true;
+        return;
+      }
       // 1. Fight anything dangerous.
-      const threats = mobs.filter((m) => m.kind !== 'deer' && (dist(m, e) < 7 || dist(m, lead) < 6));
+      const threatRange = onDuty(e) ? 12 : 7;
+      const desperate = e.food < 2 || (e.thirst ?? MAXTHIRST) < 2, close = (m) => dist(m, e) - m.r < 2.5;
+      const threats = mobs.filter((m) => m.kind !== 'deer' && (dist(m, e) < threatRange || dist(m, lead) < 6) && (close(m) || (!desperate && !(e.fightSkip > time))));
       if (threats.length) {
+        e.sleeping = false;
         const m = threats.reduce((x, y) => (dist(x, e) < dist(y, e) ? x : y));
         e.sel = 'sword'; e.job = null;
         if (dist(m, e) - m.r < 1.2) { face(m); if (e.cool <= 0) swing(e, ITEMS.sword, list); return; }
         const t = tileOf(m), found = search(e, (i) => (i === t || neighbours4(t).includes(i) ? i : null));
-        if (found) walkTo(found.step);
+        if (found) walkTo(found.step); else e.fightSkip = time + 8; // can't get to it: carry on with other things
+        return;
+      }
+      // 1b. Bot needs: eat, drink, and sleep at night.
+      if (!isNight()) e.sleeping = false;
+      if (e.food < 4) {
+        for (const fk of ['cooked', 'berry', 'meat']) {
+          if ((stock[fk] || 0) > 0) {
+            stock[fk]--; if (!stock[fk]) delete stock[fk];
+            e.food = Math.min(MAXFOOD, e.food + ITEMS[fk].food);
+            if (ITEMS[fk].thirst) e.thirst = Math.min(MAXTHIRST, (e.thirst ?? MAXTHIRST) + ITEMS[fk].thirst);
+            float(e.x, e.y - 0.6, ITEMS[fk].icon, '#d6ffe9');
+            return;
+          }
+        }
+        const foodChest = search(e, (i) => neighbours4(i).find((n) => {
+          const c = builds.get(n)?.top; return c?.k === 'chest' && ['cooked', 'berry', 'meat'].some((fk) => (c.inv[fk] || 0) > 0);
+        }) ?? null, 1500);
+        if (foodChest) {
+          if (!neighbours4(foodChest.hit).includes(tileOf(e))) { walkTo(foodChest.step); return; }
+          hold(); const c = builds.get(foodChest.hit).top;
+          for (const fk of ['cooked', 'berry', 'meat']) if ((c.inv[fk] || 0) > 0) {
+            c.inv[fk]--; if (!c.inv[fk]) delete c.inv[fk];
+            e.food = Math.min(MAXFOOD, e.food + ITEMS[fk].food);
+            float(e.x, e.y - 0.6, ITEMS[fk].icon, '#d6ffe9');
+            return;
+          }
+        }
+      }
+      if ((e.thirst ?? MAXTHIRST) < 4) {
+        if (nearWater(e, 1.9)) { hold(); e.thirst = MAXTHIRST; float(e.x, e.y - 0.6, '💧', '#4cc9f0'); return; }
+        const waterSpot = search(e, (i) => neighbours4(i).some((n) => terrain[n] === WATER || builds.get(n)?.top?.k === 'well') ? i : null, 2500);
+        if (waterSpot) { walkTo(waterSpot.step); return; }
+      }
+      if (!isNight()) e.bedI = null;
+      // A hungry bot sometimes (by chance) goes hunting for a while, then cooks the meat at a fire.
+      if (e.food < 5 && !['cooked', 'berry', 'meat'].some((fk) => (stock[fk] || 0) > 0) && !(e.huntUntil > time) && !(e.huntCool > time)) {
+        e.huntCool = time + 60; if (Math.random() < 0.5) e.huntUntil = time + 40;
+      }
+      if (e.role === 'hunter' && (stock.meat || 0) + (stock.cooked || 0) < 8 && !(e.huntUntil > time) && !(e.huntCool > time)) { e.huntCool = time + 45; e.huntUntil = time + 40; }
+      if (e.huntUntil > time && hunt(e, list, walkTo, face)) return;
+      if ((stock.meat || 0) > 0 && cookAt(e, stock, walkTo)) return;
+      if (isNight() && !onDuty(e)) {
+        const beds = stations('bed').filter((s) => !s.lv);
+        if (e.bedI != null && !beds.some((s) => s.i === e.bedI)) e.bedI = null;
+        if (e.bedI == null) { // reserve the nearest bed nobody else has reserved
+          const mine = new Set(others(e).map((o) => o.bedI).filter((v) => v != null));
+          const pick = beds.filter((s) => dist(s, lead) < 25 && !mine.has(s.i)).sort((a, b) => dist(a, e) - dist(b, e))[0];
+          if (pick) e.bedI = pick.i;
+        }
+        if (e.bedI != null) {
+          const bs = centreOf(e.bedI);
+          if (dist(bs, e) < 1.5) { e.sleeping = true; hold(); return; }
+          const bi = e.bedI, found = search(e, (i) => (i === bi || neighbours4(bi).includes(i) ? i : null), 1500);
+          if (found) { walkTo(found.step); return; }
+          e.bedI = null; // can't be reached: try another next time
+        }
+      }
+      // Guards on duty stand watch near the player instead of working. Guards swap day and night shifts each day.
+      if (onDuty(e)) {
+        const post = stations('post').filter((q) => !q.lv && dist(q, lead) < 22).sort((a, b) => dist(a, e) - dist(b, e))[0];
+        const watch = post || lead; // guards stand at a guard post if there is one, otherwise by you
+        if (dist(e, watch) > (post ? 2.4 : 5)) { const found = search(e, (i) => (dist(centreOf(i), watch) < (post ? 2 : 4) ? i : null), 4000); if (found) walkTo(found.step); }
+        else hold();
+        return;
+      }
+      if ((e.kidUntil || 0) > dayNum()) { // a child plays near home and does no work until it has grown a little
+        if (dist(e, lead) > 5) { const f = search(e, (i) => (dist(centreOf(i), lead) < 3.5 ? i : null), 3000); if (f) walkTo(f.step); } else hold();
         return;
       }
       // 2. Too far from you: come back, and keep coming until properly close (so they don't bounce at the edge).
@@ -848,6 +1303,7 @@ GAMES.push({
         if (found) { walkTo(found.step); return; }
         e.returning = false;
       }
+      if (farm(e, lead, walkTo, hold, list)) return;
       // Give up on a job that is going nowhere.
       if (e.job != null && time - e.jobAt > (e.hunting ? 30 : 12)) { e.skip.set(e.job, time + 40); e.job = null; }
       const building = missing().filter((b) => Math.abs(b.x - lead.x) < 13 && Math.abs(b.y - lead.y) < 13)
@@ -858,23 +1314,32 @@ GAMES.push({
       if (piece) {
         e.hunting = false;
         if (e.job !== piece.key) { e.job = piece.key; e.jobAt = time; }
-        const c = centreOf(piece.i), d = dist(e, c);
+        const c = centreOf(piece.i), d = dist(e, c), targetLv = piece.lv || 0, atLv = (e.lv || 0) === targetLv || ((piece.slot === 'floor' || piece.slot === 'roof') && Math.abs((e.lv || 0) - targetLv) <= 1);
         e.sel = piece.k;
-        if (d < 2.3 && d > 0.85) {
-          face(c);
+        if (atLv && d < 2.3 && d > 0.85) {
+          face(c); hold();
           if (e.cool <= 0 && (!solidPiece(piece) || clearOf(piece.i))) {
-            if (piece.slot !== 'edge') { nodeT[piece.i] = 0; nodeA[piece.i] = 0; changed.add(piece.i); }
+            if (piece.slot !== 'edge' && !targetLv) { nodeT[piece.i] = 0; nodeA[piece.i] = 0; changed.add(piece.i); }
             for (const [k, n] of Object.entries(BUILD[piece.k].cost)) stock[k] -= n;
-            if (!addPiece(piece.i, piece.k, piece.side, piece.slot === 'tile')) { e.skip.set(piece.key, time + 20); e.job = null; return; }
+            if (!addPiece(piece.i, piece.k, piece.side, piece.slot === 'tile', targetLv, piece.dir || 0, piece.own)) { e.skip.set(piece.key, time + 20); e.job = null; return; }
             e.cool = 1.2; e.swing = 0.18; e.job = null;
             float(c.x, c.y - 0.5, `${e.p.label} built ${ITEMS[piece.k].icon}`, '#d6ffe9');
             if (!missing().length) hub.tellAll('The building is finished!');
           }
           return;
         }
-        const found = search(e, (i) => { const dd = dist(centreOf(i), c); return dd < 2.1 && dd > 0.9 ? i : null; }, 2500);
-        if (found) walkTo(found.step); else e.skip.set(piece.key, time + 20);
+        const needLv = (piece.slot === 'floor' || piece.slot === 'roof') && !hasFloorAt(piece.i, targetLv) ? Math.max(0, targetLv - 1) : targetLv;
+        const found = searchLv(e, (i, lv) => {
+          if (lv !== needLv) return null;
+          const dd = dist(centreOf(i), c); return dd < 2.1 && dd > 0.9 ? i : null;
+        }, 2500);
+        if (found) walkTo(found.step, found.stepLv); else e.skip.set(piece.key, time + 20);
         return;
+      }
+      // If bot is on an upper floor and needs to gather/return on ground, head down stairs first.
+      if ((e.lv || 0) > 0) {
+        const down = searchLv(e, (i, lv) => (lv === 0 ? i : null), 2000);
+        if (down) { walkTo(down.step, down.stepLv); return; }
       }
       // 4. Mine whatever is around: first what the house still needs.
       const short = {};
@@ -883,11 +1348,11 @@ GAMES.push({
       e.hunting = Object.keys(short).length > 0; // something is missing: go and find it, however far
       if (e.hunting) { // first, a chest: bots may take up to 5% of what is in it (at least 1) per visit
         e.chestSkip = e.chestSkip || new Map();
-        const cand = new Map(chests().filter(([i, c]) => !(e.chestSkip.get(i) > time) && Object.keys(short).some((k) => (c.inv[k] || 0) > 0) && dist(centreOf(i), lead) < 45));
+        const cand = new Map(chests().filter(([i, c]) => !(e.chestSkip.get(i) > time) && Object.keys(short).some((k) => (c.inv?.[k] || 0) > 0) && dist(centreOf(i), lead) < 45));
         const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
         if (near) {
           if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return; }
-          const c = cand.get(near.hit); let took = '';
+          hold(); const c = cand.get(near.hit); let took = '';
           for (const k of Object.keys(short)) {
             const have = c.inv[k] || 0, n = Math.min(short[k] - (stock[k] || 0), Math.max(1, Math.floor(have * 0.05)), have);
             if (n > 0) { c.inv[k] -= n; if (!c.inv[k]) delete c.inv[k]; stock[k] = (stock[k] || 0) + n; took += `${n}${ITEMS[k].icon} `; }
@@ -897,18 +1362,45 @@ GAMES.push({
           return;
         }
       }
+      // 4b. Deposit surplus stock into a nearby chest.
+      const surplus = Object.entries(stock).map(([k, n]) => [k, n - (short[k] || 0)]).filter(([, n]) => n > 0);
+      const surplusTotal = surplus.reduce((s, [, n]) => s + n, 0);
+      if (surplusTotal >= 8 && !(e.chestPutSkip > time)) {
+        const cand = new Map(chests().filter(([i]) => dist(centreOf(i), lead) < 45));
+        const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
+        if (near) {
+          if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return; }
+          hold(); const c = cand.get(near.hit); let put = '';
+          for (const [k, n] of surplus) {
+            c.inv[k] = (c.inv[k] || 0) + n; stock[k] -= n; if (!stock[k]) delete stock[k];
+            put += `${n}${ITEMS[k].icon} `;
+          }
+          e.chestPutSkip = time + 20; e.swing = 0.18;
+          if (put) float(centreOf(near.hit).x, centreOf(near.hit).y - 0.5, `${e.p.label} stored ${put}`, '#d6ffe9');
+          return;
+        }
+      }
       const taken = new Set(others(e).map((o) => o.job));
-      const ok = (n, wanted) => nodeT[n] && roomFor(n) && !taken.has(n) && !(e.skip.get(n) > time) && dist(centreOf(n), lead) < (wanted ? 45 : 13) && (!wanted || GIVES[nodeT[n]].some((k) => short[k]));
+      const roleMatch = (n) => {
+        if (e.food < 4) return nodeT[n] === BUSH;
+        if (e.role === 'lumberjack') return nodeT[n] === TREE;
+        if (e.role === 'miner') return nodeT[n] === ROCK || nodeT[n] === ORE;
+        if (e.role === 'farmer') return nodeT[n] === BUSH;
+        return true;
+      };
+      const ok = (n, wanted, byRole) => nodeT[n] && roomFor(n) && !taken.has(n) && !(e.skip.get(n) > time) && dist(centreOf(n), lead) < (wanted ? 45 : 13) && (!wanted || GIVES[nodeT[n]].some((k) => short[k])) && (!byRole || roleMatch(n));
       let job = e.job != null && nodeT[e.job] && roomFor(e.job) && dist(centreOf(e.job), lead) < (e.hunting ? 46 : 15) ? e.job : null;
       if (job != null && neighbours4(job).includes(tileOf(e))) {
         const type = nodeT[job];
         e.sel = toolFor(type); face(centreOf(job));
+        hold();
         if (e.cool <= 0) { e.cool = 0.55 + BOT_SLOW; e.swing = 0.18; e.jobAt = time; gather(e, job, ITEMS[e.sel], list); if (!nodeT[job]) e.job = null; }
         return;
       }
       let found = job != null ? search(e, (i) => (neighbours4(job).includes(i) ? job : null), e.hunting ? 7000 : 1400) : null;
       for (const wanted of Object.keys(short).length ? [true, false] : [false]) {
-        if (!found) found = search(e, (i) => neighbours4(i).find((n) => ok(n, wanted)) ?? null, wanted ? 7000 : 1400);
+        if (!found) found = search(e, (i) => neighbours4(i).find((n) => ok(n, wanted, true)) ?? null, wanted ? 7000 : 1400);
+        if (!found) found = search(e, (i) => neighbours4(i).find((n) => ok(n, wanted, false)) ?? null, wanted ? 7000 : 1400);
       }
       if (found) {
         if (e.job !== found.hit) { e.job = found.hit; e.jobAt = time; }
@@ -917,10 +1409,239 @@ GAMES.push({
         else walkTo(tileOf(e));
         return;
       }
-      // 5. Nothing left nearby: stay with you.
+      // 5. Nothing left nearby: stay with you (and now and then trade with a bot living in its own camp).
       e.job = null; e.hunting = false;
+      if (Math.random() < 0.1) { const camper = others(e).find((o) => o.banished && dist(o, e) < 6); if (camper) tradeWith(camper); }
       if (dist(e, lead) > 3) { const f = search(e, (i) => (dist(centreOf(i), lead) < 2.5 ? i : null)); if (f) walkTo(f.step); }
     }
+
+    // ---- The clan: lives of the bots ----
+    const heroOf = (p) => [...heroes.values()].find((h) => h.p === p);
+    const onDuty = (e) => e.role === 'guard' && ((isNight() ? 0 : 1) + (clan[e.key]?.n || 0) + dayNum()) % 2 === 0; // two guards swap day and night each day
+    const newBotObj = (n) => ({ id: '#b' + n, num: n, label: 'B' + n, tag: 'B' + n, color: BOT_PAL[(n - 1) % BOT_PAL.length], bot: true, connected: true, input: { x: 0, y: 0, x2: 0, y2: 0 } });
+    function ensureClanBots() { // bots born in earlier sessions come back with the world
+      if (!Array.isArray(hub.bots)) return;
+      for (const [id, c] of Object.entries(clan)) if (!hub.bots.some((b) => b.id === id) && hub.bots.length < CLAN_MAX) hub.bots.push(newBotObj(c.n));
+    }
+    function pickCamp(list) {
+      const ref = humansOf(list)[0] || spawn, taken = Object.values(clan).map((c) => c.camp).filter(Boolean);
+      for (let tries = 0; tries < 400; tries++) {
+        const a = Math.random() * Kit.TAU, d = Kit.rand(22, 45), x = Math.floor(ref.x + Math.cos(a) * d), y = Math.floor(ref.y + Math.sin(a) * d);
+        if (!inMap(x, y) || !inMap(x + 1, y) || terrain[idx(x, y)] === WATER || terrain[idx(x + 1, y)] === WATER || nodeT[idx(x, y)] || nodeT[idx(x + 1, y)] || builds.has(idx(x, y)) || builds.has(idx(x + 1, y))) continue;
+        if (taken.some((c) => Math.hypot(c.x - x, c.y - y) < 12)) continue;
+        return { x: x + 0.5, y: y + 0.5 };
+      }
+      return null;
+    }
+    function fight(e, threats, list, walkTo, face) {
+      const m = threats.reduce((a, b) => (dist(a, e) < dist(b, e) ? a : b));
+      e.sel = 'sword'; e.job = null; e.sleeping = false;
+      if (dist(m, e) - m.r < 1.2) { face(m); if (e.cool <= 0) swing(e, ITEMS.sword, list); return; }
+      const t = tileOf(m), found = search(e, (i) => (i === t || neighbours4(t).includes(i) ? i : null));
+      if (found) walkTo(found.step); else e.fightSkip = time + 8;
+    }
+    function hunt(e, list, walkTo, face) {
+      const deer = mobs.filter((m) => m.kind === 'deer' && dist(m, e) < 30).sort((a, b) => dist(a, e) - dist(b, e))[0];
+      if (!deer) return false;
+      e.sel = 'sword';
+      if (dist(deer, e) - deer.r < 1.2) { face(deer); if (e.cool <= 0) swing(e, ITEMS.sword, list); return true; }
+      const t = tileOf(deer), found = search(e, (i) => (i === t || neighbours4(t).includes(i) ? i : null), 2000);
+      if (found) { walkTo(found.step); return true; }
+      return false;
+    }
+    function cookAt(e, store, walkTo) { // meat becomes cooked meat next to a campfire
+      const fr = [...fires(), ...stations('cook')].filter((q) => !q.lv).sort((a, b) => dist(a, e) - dist(b, e))[0];
+      if (!fr || dist(fr, e) > 40) return false;
+      if (dist(fr, e) < 2.3) {
+        const n = store.meat; delete store.meat; store.cooked = (store.cooked || 0) + n;
+        e.holdUntil = time + 1.2; float(e.x, e.y - 0.6, `🍖 cooked ${n}`, '#d6ffe9'); return true;
+      }
+      const found = search(e, (i) => (dist(centreOf(i), fr) < 2 ? i : null), 3000);
+      if (found) { walkTo(found.step); return true; }
+      return false;
+    }
+    function tradeWith(camper) { // a bot from a camp swaps 4 of its biggest pile for 4 of something it lacks
+      const give4 = Object.entries(camper.inv).filter(([k, n]) => n >= 12 && ITEMS[k] && !ITEMS[k].dmg && !ITEMS[k].build).sort((a, b) => b[1] - a[1])[0];
+      const want = ['wood', 'stone', 'fiber', 'berry', 'cooked'].find((k) => (camper.inv[k] || 0) < 6 && (stock[k] || 0) >= 10);
+      if (!give4 || !want || give4[0] === want) return false;
+      camper.inv[give4[0]] -= 4; stock[give4[0]] = (stock[give4[0]] || 0) + 4; stock[want] -= 4; camper.inv[want] = (camper.inv[want] || 0) + 4;
+      float(camper.x, camper.y - 0.8, `🤝 ${ITEMS[give4[0]].icon}↔${ITEMS[want].icon}`, '#ffd166');
+      return true;
+    }
+    // A banished bot lives on its own: it builds a small camp (two bases, a fire and a bed) from what it gathers, eats, drinks, sleeps and fights.
+    function campThink(e, list, inp) {
+      const hold = () => { e.holdUntil = time + 1.2; };
+      const walkTo = (step) => { e.goal = centreOf(step); };
+      const face = (o) => { e.aim = Math.atan2(o.y - e.y, o.x - e.x); inp.x2 = Math.cos(e.aim) * 0.4; inp.y2 = Math.sin(e.aim) * 0.4; };
+      if (!e.camp) { e.camp = pickCamp(list); if (!e.camp) { e.banished = false; return; } }
+      const camp = e.camp, A = idx(Math.floor(camp.x), Math.floor(camp.y)), B = A + 1;
+      if (e.hp < MAXHP * 0.4) e.resting = true; else if (e.hp >= MAXHP * 0.75) e.resting = false;
+      const threats = mobs.filter((m) => m.kind !== 'deer' && dist(m, e) < 8 && (!e.resting || dist(m, e) - m.r < 1.4) && !(e.fightSkip > time && dist(m, e) > 2.5));
+      if (threats.length) return fight(e, threats, list, walkTo, face);
+      if (!isNight()) e.sleeping = false;
+      if (e.food < 4) {
+        for (const fk of ['cooked', 'berry', 'meat']) if ((e.inv[fk] || 0) > 0) { e.inv[fk]--; e.food = Math.min(MAXFOOD, e.food + ITEMS[fk].food); float(e.x, e.y - 0.6, ITEMS[fk].icon, '#d6ffe9'); return; }
+        if (hunt(e, list, walkTo, face)) return;
+      }
+      if (e.inv.meat > 0 && cookAt(e, e.inv, walkTo)) return;
+      if ((e.thirst ?? MAXTHIRST) < 4) {
+        if (nearWater(e, 1.9)) { hold(); e.thirst = MAXTHIRST; float(e.x, e.y - 0.6, '💧', '#4cc9f0'); return; }
+        const w = search(e, (i) => (neighbours4(i).some((n) => terrain[n] === WATER) ? i : null), 3000);
+        if (w) { walkTo(w.step); return; }
+      }
+      if (isNight() && isBaseAt(B)) {
+        if (dist(centreOf(B), e) < 1.5) { e.sleeping = true; hold(); return; }
+        const found = search(e, (i) => (i === B || neighbours4(B).includes(i) ? i : null), 2000);
+        if (found) { walkTo(found.step); return; }
+      }
+      if (e.resting) { hold(); return; }
+      // Build the camp from its own materials.
+      const need = [];
+      if (!isBaseAt(A)) need.push([A, 'base']); else if (!builds.get(A).top) need.push([A, 'fire']);
+      if (!isBaseAt(B)) need.push([B, 'base']); else if (!builds.get(B).top) need.push([B, 'bed']);
+      const pay = (k) => Object.entries(BUILD[k].cost).every(([it, n]) => (e.inv[it] || 0) >= n);
+      const ready1 = need.find(([i, k]) => pay(k) && (BUILD[k].slot === 'base' || isBaseAt(i)));
+      if (ready1) {
+        const [i, k] = ready1, c = centreOf(i), d = dist(e, c);
+        if (d < 2.3 && d > 0.85) {
+          face(c); hold();
+          if (e.cool <= 0) { for (const [it, n] of Object.entries(BUILD[k].cost)) e.inv[it] -= n; addPiece(i, k, 4, false, 0, 0); e.cool = 1.2; e.swing = 0.18; }
+          return;
+        }
+        const found = search(e, (q) => { const dd = dist(centreOf(q), c); return dd < 2.1 && dd > 0.9 ? q : null; }, 2000);
+        if (found) { walkTo(found.step); return; }
+      }
+      if (need.length) { // gather what is missing near the camp
+        const lack = {};
+        for (const [, k] of need) for (const [it, n] of Object.entries(BUILD[k].cost)) lack[it] = (lack[it] || 0) + n;
+        for (const it of Object.keys(lack)) if ((e.inv[it] || 0) >= lack[it]) delete lack[it];
+        const okNode = (n) => nodeT[n] && dist(centreOf(n), camp) < 22 && GIVES[nodeT[n]].some((it) => lack[it]) && !(e.skip.get(n) > time) && !others(e).some((o) => o.job === n);
+        const found = search(e, (i) => neighbours4(i).find(okNode) ?? null, 4000);
+        if (found) {
+          if (neighbours4(found.hit).includes(tileOf(e))) {
+            e.job = found.hit; e.sel = toolFor(nodeT[found.hit]); face(centreOf(found.hit)); hold();
+            if (e.cool <= 0) { e.cool = 0.55 + BOT_SLOW; e.swing = 0.18; gather(e, found.hit, ITEMS[e.sel], list); if (!nodeT[found.hit]) e.job = null; }
+          } else walkTo(found.step);
+          return;
+        }
+      }
+      // Camp is done (or nothing to gather): berries when hungry, now and then a trip to trade, otherwise stay close to the fire.
+      if (e.food < 6) {
+        const bush = search(e, (i) => neighbours4(i).find((n) => nodeT[n] === BUSH && dist(centreOf(n), camp) < 25) ?? null, 3000);
+        if (bush) { if (neighbours4(bush.hit).includes(tileOf(e))) { e.sel = 'hand'; face(centreOf(bush.hit)); hold(); if (e.cool <= 0) { e.cool = 0.8; gather(e, bush.hit, ITEMS.hand, list); } } else walkTo(bush.step); return; }
+      }
+      if (!(e.tripUntil > time) && Math.random() < 0.004) e.tripUntil = time + 45;
+      if (e.tripUntil > time) {
+        const mate = list.find((o) => o !== e && !o.banished && o.dead <= 0);
+        if (mate) {
+          if (dist(mate, e) < 4) { tradeWith(e) || tradeWith(e); e.tripUntil = 0; return; }
+          const found = search(e, (i) => (dist(centreOf(i), mate) < 3 ? i : null), 9000);
+          if (found) { walkTo(found.step); return; }
+        }
+      }
+      if (dist(e, camp) > 5) { const found = search(e, (i) => (dist(centreOf(i), camp) < 3 ? i : null), 6000); if (found) walkTo(found.step); }
+      else if (Math.random() < 0.3) { const t = freeNear(camp.x + Kit.rand(-3, 3), camp.y + Kit.rand(-3, 3)); walkTo(idx(Math.floor(t.x), Math.floor(t.y))); }
+    }
+    function giveBirth(mother) {
+      const n = Math.max(0, ...Object.values(clan).map((c) => c.n || 0)) + 1;
+      if (Object.keys(clan).length >= CLAN_MAX || !Array.isArray(hub.bots)) return;
+      clan['#b' + n] = { n, g: Math.random() < 0.5 ? 'm' : 'f', role: Kit.pick(ALL_ROLES), banished: false, camp: null, preg: 0, kid: dayNum() + 2 };
+      hub.bots.push(newBotObj(n));
+      float(mother.x, mother.y - 1, '👶 A baby bot!', '#ffd1e8');
+      hub.tellAll(`${mother.p.label} had a child: B${n} joined the clan`);
+      save();
+    }
+    function conceive(list) { // at nightfall, by chance, a bot that has a mate close by becomes pregnant, if there is room (beds) for another
+      const adults = list.filter((e) => e.p.bot && !e.banished && e.dead <= 0);
+      const cap = Math.min(CLAN_MAX, 8 + stations('bed').length);
+      let total = Object.keys(clan).length + adults.filter((e) => e.preg > 0).length;
+      for (const f of adults.filter((e) => e.gender === 'f' && !(e.preg > 0))) {
+        if (total >= cap) break;
+        if (f.food >= 4 && adults.some((m) => m.gender === 'm' && dist(m, f) < 10) && Math.random() < 0.25) { f.preg = DAY; total++; hub.tellAll(`${f.p.label} is expecting`); }
+      }
+    }
+    function newDawn(list) { // by chance, a bot takes up a different job
+      for (const e of list) if (e.p.bot && !e.banished && Math.random() < 0.12) { e.role = Kit.pick(ALL_ROLES); e.job = null; }
+    }
+    let clanIn = 0;
+    function clanTick(list, dt) {
+      if ((clanIn -= dt) > 0) return; clanIn = 1;
+      for (const e of list) if (e.p.bot && e.preg > 0 && !e.banished && (e.preg -= 1) <= 0) { e.preg = 0; giveBirth(e); }
+      const deer = mobs.filter((m) => m.kind === 'deer');
+      for (const m of deer) if (m.breed > 0) m.breed -= 1;
+      if (deer.length < 9) for (let i = 0; i < deer.length; i++) for (let j = i + 1; j < deer.length; j++) {
+        const a = deer[i], b = deer[j];
+        if (!(a.breed > 0) && !(b.breed > 0) && dist(a, b) < 1.8 && Math.random() < 0.1) {
+          a.breed = b.breed = 90;
+          const k = MOBS.deer;
+          mobs.push({ kind: 'deer', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, r: k.r, hp: k.hp, maxHp: k.hp, dir: Math.random() * Kit.TAU, wander: 0, cool: 0, flash: 0, scared: 0, stuck: 0, lurk: 0, nerve: 0, breed: 90 });
+          return;
+        }
+      }
+    }
+    // The host can send a bot away to live in its own camp (with a tenth of the stock), or call it back.
+    function banishBot(p, key) {
+      const e = heroOf(p), b = heroes.get(key);
+      if (!e || !isHost(e) || !b || !b.p.bot) return false;
+      if (b.banished) {
+        for (const [k, n] of Object.entries(b.inv)) stock[k] = (stock[k] || 0) + n;
+        b.inv = {}; b.banished = false; b.camp = null; b.job = null;
+        hub.tellAll(`${b.p.label} was called back to the clan`);
+      } else {
+        for (const [k, n] of Object.entries(stock)) { const t = Math.floor(n * 0.1); if (t > 0) { give(b, k, t); stock[k] -= t; } }
+        b.banished = true; b.camp = null; b.job = null; b.sleeping = false; b.preg = 0;
+        hub.tellAll(`${b.p.label} was banished and will start its own camp`);
+      }
+      save(); return true;
+    }
+    function banPlayer(p, acct) {
+      const e = heroOf(p);
+      if (!e || !isHost(e)) return false;
+      if (acct === e.key) { hub.tell(p.id, "You can't banish yourself"); return false; }
+      if (banned[acct]) { delete banned[acct]; hub.tellAll(`${nameOfKey(acct)} may play again`); save(); return true; }
+      const t = [...heroes.values()].find((h) => !h.p.bot && h.key === acct), ch = chars[acct], name = nameOfKey(acct);
+      const inv = Object.fromEntries(Object.entries((t ? t.inv : ch?.inv) || {}).filter(([, n]) => n > 0));
+      const at = freeNear(t ? t.x : ch?.x ?? spawn.x, t ? t.y : ch?.y ?? spawn.y);
+      if (Object.keys(inv).length) bags.push({ x: +at.x.toFixed(2), y: +at.y.toFixed(2), inv, owner: name }); // their things stay in the world
+      if (t) { hub.tell(t.p.id, 'The host banished you from this world.'); hub.kick?.(t.p.id); heroes.delete(acct); }
+      if (ch) { ch.inv = {}; ch.bed = null; }
+      for (const b of builds.values()) if (b.own === acct) delete b.own; // their buildings are free for everyone now
+      if (custom) custom = housePlan().map((b) => toArr(b.own === acct ? { ...b, own: 0 } : b));
+      banned[acct] = name; replan();
+      hub.tellAll(`${name} was banished`); save(); return true;
+    }
+    function clanList(p) {
+      const e = heroOf(p), host = !!e && isHost(e), out = [];
+      for (const [key, c] of Object.entries(clan)) {
+        const b = heroes.get(key), sex = c.g === 'f' ? '♀' : '♂';
+        const detail = c.banished ? 'Banished: lives in its own camp' : b?.preg > 0 ? 'Expecting a child' : b?.dead > 0 ? 'Down' : b ? `${Math.ceil(b.hp)}hp · ${b.resting ? 'resting' : b.sleeping ? 'asleep' : onDuty(b) ? 'on guard' : 'working'}` : 'away';
+        out.push({ kind: 'clan', what: 'bot', id: key, icon: c.banished ? '⛺' : '🤖', name: `B${c.n} ${sex} ${c.role}`, detail, hint: host ? (c.banished ? 'ENTER: call back to the clan' : 'ENTER: banish to its own camp') : 'Only the host can banish' });
+      }
+      const keys = new Set([...Object.keys(chars), ...Object.keys(banned), ...[...heroes.values()].filter((h) => !h.p.bot).map((h) => h.key)]);
+      for (const k of keys) {
+        if (e && k === e.key) continue;
+        const on = [...heroes.values()].some((h) => !h.p.bot && h.key === k);
+        out.push({ kind: 'clan', what: 'player', id: k, icon: banned[k] ? '🚫' : '🧑', name: nameOfKey(k), detail: banned[k] ? 'Banished' : on ? 'Online' : 'Away', hint: host ? (banned[k] ? 'ENTER: let them play again' : 'ENTER: banish this player') : 'Only the host can banish' });
+      }
+      return out;
+    }
+    // Orders given to a bot you are looking at: its job, wait here or follow, banish.
+    function orderBot(p, key, what) {
+      const e = heroOf(p), b = heroes.get(key);
+      if (!e || !b || !b.p.bot || b.banished) return false;
+      if (what.startsWith('role:')) {
+        if (!isHost(e) && b.follow && b.follow !== e.key) return hub.tell(p.id, `${b.p.label} is with someone else`), false;
+        const r = what.slice(5); if (!ALL_ROLES.includes(r)) return false;
+        b.role = r; b.job = null; hub.tell(p.id, `${b.p.label} is now a ${r}`);
+      }
+      else if (what === 'follow') { b.follow = e.key; b.stay = false; b.job = null; hub.tell(p.id, `${b.p.label} follows you`); }
+      else if (what === 'free') { b.follow = null; b.stay = false; b.job = null; b.home = { x: b.x, y: b.y }; hub.tell(p.id, `${b.p.label} carries on here by itself`); }
+      else if (what === 'here') { b.follow = null; b.stay = false; b.job = null; b.home = { x: e.x, y: e.y }; hub.tell(p.id, `${b.p.label} will work around here`); }
+      else if (what === 'stay') { b.stay = true; b.job = null; hub.tell(p.id, `${b.p.label} will wait here`); }
+      else return false;
+      save(); return true;
+    }
+    function clanAct(p, what, id) { return what === 'bot' ? banishBot(p, id) : what === 'player' ? banPlayer(p, id) : false; }
 
     // ---- The house: an outline at the middle of the island that you and the bots can build ----
     const PLAN = [];
@@ -928,11 +1649,11 @@ GAMES.push({
       if ((Math.abs(dx) === 2 || Math.abs(dy) === 2) && !(dx === 0 && dy === 2)) PLAN.push([dx, dy, 'wall']);
     PLAN.push([-1, -1, 'bed'], [1, -1, 'fire'], [0, 2, 'door']);
     const housePlan = () => (custom || PLAN.map(([dx, dy, k]) => [Math.floor(spawn.x) + dx, Math.floor(spawn.y) + dy, k, 1]))
-      .map(([x, y, k, n, side]) => {
+      .map(([x, y, k, n, side, lv = 0, dir = 0, own]) => {
         side = side == null ? undefined : side;
-        const slot = BUILD[k].slot === 'base' ? 'base' : side === undefined ? 'tile' : BUILD[k].slot; // 'tile' = an old whole-tile block
+        const slot = BUILD[k].slot === 'base' ? 'base' : (BUILD[k].slot === 'floor' || BUILD[k].slot === 'roof') ? BUILD[k].slot : side === undefined ? 'tile' : BUILD[k].slot; // 'tile' = an old whole-tile block
         const i = idx(x, y);
-        return { x, y, k, n, i, side, slot, key: 1e6 + i * 8 + (slot === 'edge' ? 1 + side : slot === 'top' ? 5 : slot === 'base' ? 0 : 6) };
+        return { x, y, k, n, i, side, lv: lv | 0, dir: dir & 3, own: own || undefined, slot, key: 1e6 + ((lv | 0) * WH + i) * 8 + (slot === 'edge' ? 1 + side : slot === 'top' ? 5 : (slot === 'floor' || slot === 'roof') ? 7 : slot === 'base' ? 0 : 6) };
       });
     // Pieces not finished yet; `level` is how many blocks are already there.
     let missList = null, missAt = 0;
@@ -946,9 +1667,14 @@ GAMES.push({
       let level = 0, wait = false;
       if (b.slot === 'tile') level = on ? (on.k === b.k && STACKS[b.k] ? on.n || 1 : b.n) : 0;
       else if (b.slot === 'base') { level = base ? b.n : 0; wait = !!on && !base; }
-      else {
-        wait = !base;
-        const c = base ? (b.slot === 'edge' ? on.edges?.[b.side] : on.top) : null;
+      else if (b.slot === 'floor' || b.slot === 'roof') {
+        wait = !hasSupport(b.i, b.lv);
+        level = on?.levels?.[b.lv] ? b.n : 0;
+      } else {
+        const hasBase = b.lv > 0 ? hasFloorAt(b.i, b.lv) : base;
+        wait = !hasBase;
+        const ld = hasBase ? levelData(on, b.lv) : null;
+        const c = ld ? (b.slot === 'edge' ? ld.edges?.[b.side] : ld.top) : null;
         level = c ? (b.slot === 'edge' && c.k === b.k && STACKS[b.k] ? c.n || 1 : b.n) : 0;
       }
       return { ...b, level, wait };
@@ -978,7 +1704,8 @@ GAMES.push({
         if (inMap(x, y) && terrain[idx(x, y)] !== WATER) placed.push([x, y, k, STACKS[k] ? Kit.clamp(n | 0, 1, TALL) : 1]);
       }
       if (!placed.length) return hub.tell(p.id, 'No dry land there. Turn and try again.');
-      custom = placed; replan();
+      const me = e.key;
+      custom = [...(custom ? housePlan().filter((b) => b.own !== me).map(toArr) : []), ...placed.map(([x, y, k, n]) => [x, y, k, n, undefined, 0, 0, me])]; replan();
       if (placed.length < cs.length) hub.tell(p.id, `${cs.length - placed.length} squares were over water or off the island`);
       for (const h of heroes.values()) h.job = null;
       hub.tellAll(`${p.label} placed a new building plan`);
@@ -991,24 +1718,56 @@ GAMES.push({
       return ![...[...heroes.values()].filter((h) => !h.p.bot && !h.fly), ...mobs].some((o) => !(o.dead > 0) && Math.hypot(o.x - Kit.clamp(o.x, x, x + 1), o.y - Kit.clamp(o.y, y, y + 1)) < (o.r || R) - 0.02);
     }
 
-    function botSteer(e) {
-      if (!e.goal) return;
+    function botSteer(e, dt) {
+      if (!e.goal) { e.stuckT = 0; e.sidestep = 0; e.sidesteps = 0; e.anchor = null; return; }
+      // Going back and forth is not progress: if 4 s of walking never got the bot 3 tiles from where it started, give the job up.
+      if (!e.anchor) e.anchor = { x: e.x, y: e.y, t: time };
+      else if (Math.hypot(e.x - e.anchor.x, e.y - e.anchor.y) > 3) e.anchor = { x: e.x, y: e.y, t: time };
+      else if (time - e.anchor.t > 4 && Math.hypot(e.goal.x - e.x, e.goal.y - e.y) > 0.4) {
+        if (e.job != null) { e.skip.set(e.job, time + 15); e.job = null; } else Object.assign(e, freeNear(e.x, e.y));
+        e.goal = null; e.anchor = null; e.stuckT = 0; e.sidesteps = 0; e.sidestep = 0; e.p.input.x = 0; e.p.input.y = 0;
+        return;
+      }
       const dx = e.goal.x - e.x, dy = e.goal.y - e.y, d = Math.hypot(dx, dy);
-      if (d < 0.15) { e.p.input.x = 0; e.p.input.y = 0; return; }
+      if (d < 0.15) { e.p.input.x = 0; e.p.input.y = 0; e.stuckT = 0; e.sidesteps = 0; e.anchor = null; return; }
+      if ((e.sidestep || 0) > 0) {
+        e.sidestep -= dt;
+        const side = e.sideDir || 1;
+        e.p.input.x = (-dy / d) * side; e.p.input.y = (dx / d) * side;
+        return;
+      }
       e.p.input.x = dx / Math.max(d, 0.5); e.p.input.y = dy / Math.max(d, 0.5);
+      // Progress-based deadlock detection.
+      e.stuckCheck = (e.stuckCheck || 0) + dt;
+      if (e.stuckCheck >= 0.5) {
+        const moved = e.stuckX == null ? 1 : Math.hypot(e.x - e.stuckX, e.y - e.stuckY);
+        e.stuckX = e.x; e.stuckY = e.y;
+        if (moved < 0.2 && d > 0.4) {
+          e.stuckT = (e.stuckT || 0) + e.stuckCheck;
+          if (e.stuckT > 5.5 || (e.sidesteps || 0) >= 2) {
+            if (e.job != null) { e.skip.set(e.job, time + 15); e.job = null; }
+            else Object.assign(e, freeNear(e.x, e.y));
+            e.goal = null; e.stuckT = 0; e.sidesteps = 0;
+          } else if (e.stuckT > 1.0) {
+            e.sidestep = 0.5; e.sideDir = Math.random() < 0.5 ? 1 : -1; e.sidesteps = (e.sidesteps || 0) + 1; e.stuckT = 0;
+          }
+        } else e.stuckT = 0;
+        e.stuckCheck = 0;
+      }
     }
 
-    // Bots keep a box between each other, and don't stand on top of players.
+    // Bots keep a box between each other when idle, and narrow their spacing when passing through doors.
     function spaceBots(list, dt) {
       for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
         const a = list[i], b = list[j], bots = (a.p.bot ? 1 : 0) + (b.p.bot ? 1 : 0);
-        if (!bots) continue;
-        const min = bots === 2 ? 1.5 : 1.2, d = dist(a, b);
+        if (!bots || (a.lv || 0) !== (b.lv || 0)) continue;
+        const moving = bots === 2 && a.goal && b.goal;
+        const min = bots === 2 ? (moving ? 0.85 : 1.4) : 1.15, d = dist(a, b);
         if (d >= min) continue;
         const ang = d > 0.01 ? Math.atan2(b.y - a.y, b.x - a.x) : i * 2 + j;
         const push = Math.min((min - d) / bots, 6 * dt), ux = Math.cos(ang) * push, uy = Math.sin(ang) * push;
-        if (a.p.bot) move(a, -ux, -uy, R, false);
-        if (b.p.bot) move(b, ux, uy, R, false);
+        if (a.p.bot && !(a.holdUntil > time)) move(a, -ux, -uy, R, false);
+        if (b.p.bot && !(b.holdUntil > time)) move(b, ux, uy, R, false);
       }
     }
 
@@ -1023,22 +1782,38 @@ GAMES.push({
       if (phase !== lastPhase) {
         if (lastPhase) {
           if (phase === 'dusk') { banner = { big: 'Night is coming', small: 'Get to a campfire, or build one. Creatures come out in the dark.', t: 5 }; hub.tellAll('Night is coming: get near a fire'); }
-          if (phase === 'night') { hub.tellAll(`Night ${dayNum()}: stay near the light`); handOver(list); }
-          if (phase === 'dawn') { banner = { big: `Morning of day ${dayNum() + 1}`, small: 'You made it through the night.', t: 4 }; hub.tellAll('Morning! The creatures burn in the sun'); }
+          if (phase === 'night') { hub.tellAll(`Night ${dayNum()}: stay near the light`); handOver(list); conceive(list); }
+          if (phase === 'dawn') { newDawn(list); banner = { big: `Morning of day ${dayNum() + 1}`, small: 'You made it through the night.', t: 4 }; hub.tellAll('Morning! The creatures burn in the sun'); }
         }
         lastPhase = phase;
       }
       if (banner && (banner.t -= dt) <= 0) banner = null;
+      if (deprecatedQueue.length && (deprecatedIn -= dt) <= 0) {
+        deprecatedIn = 0.08;
+        const di = deprecatedQueue.shift(), b = builds.get(di);
+        if (b && BUILD[b.k]?.slot !== 'base') {
+          const lead = humansOf(list)[0];
+          if (lead) refund(lead, b);
+          builds.delete(di); buildRev++; fireDirty = true; fieldIn = 0;
+          float((di % W) + 0.5, Math.floor(di / W) + 0.5, `Removed ${ITEMS[b.k].icon}`, '#ffd166');
+          if (!deprecatedQueue.length) { hub.tellAll('Finished removing deprecated structures'); save(); }
+        }
+      }
+      if ((weatherIn -= dt) <= 0) {
+        const r = Math.random();
+        weather = r < 0.55 ? 'clear' : r < 0.85 ? 'rain' : 'storm';
+        weatherIn = Kit.rand(90, 180);
+      }
 
       for (const e of list) {
         const p = e.p;
-        e.hurt = Math.max(0, e.hurt - dt); e.swing = Math.max(0, e.swing - dt); e.cool -= dt;
+        e.hurt = Math.max(0, e.hurt - dt); e.swing = Math.max(0, e.swing - dt); e.cool -= dt; e.stairCool = Math.max(0, (e.stairCool || 0) - dt);
         if (e.dead > 0) {
           e.dead -= dt;
           if (e.dead <= 0) { if (p.bot) { const l = nearestHuman(e, list); Object.assign(e, freeNear((l || spawn).x, (l || spawn).y), { hp: MAXHP, dead: 0, hurt: 1.5 }); } else respawn(e); }
           continue;
         }
-        if (p.bot) { e.think -= dt; if (e.think <= 0) { e.think = BOT_THINK; try { botThink(e, list); } catch (err) { e.job = null; if (!window.__botErr) { window.__botErr = 1; console.error('bot error', err); } } } botSteer(e); }
+        if (p.bot) { e.think -= dt; if (e.think <= 0) { e.think = BOT_THINK; try { botThink(e, list); } catch (err) { e.job = null; if (!botErrShown) { botErrShown = true; console.error('bot error', err); } } } botSteer(e, dt); }
         const inp = p.input || { x: 0, y: 0, x2: 0, y2: 0 };
         const aimMag = Math.hypot(inp.x2, inp.y2);
         if (aimMag > 0.25) e.aim = Math.atan2(inp.y2, inp.x2);
@@ -1048,9 +1823,25 @@ GAMES.push({
         const ox = e.x, oy = e.y, m = Math.min(1, Math.hypot(inp.x, inp.y));
         e.alt = (e.alt || 0) + ((e.fly || 0) - (e.alt || 0)) * Math.min(1, dt * 4);
         if (m > 0.15) {
+          e.sleeping = false;
           const len = Math.hypot(inp.x, inp.y), vx = (inp.x / len) * m * SPEED * dt, vy = (inp.y / len) * m * SPEED * dt;
           if (e.fly) { e.x = Kit.clamp(e.x + vx * 1.7, 2, W - 2); e.y = Kit.clamp(e.y + vy * 1.7, 2, H - 2); }
           else move(e, vx, vy, R, false);
+        }
+        if (!e.fly) {
+          const ti = tileOf(e), lv = e.lv || 0;
+          if (lv > 0 && !hasFloorAt(ti, lv) && !hasStairsAt(ti, lv - 1)) {
+            let nl = lv - 1;
+            while (nl > 0 && !hasFloorAt(ti, nl)) nl--;
+            e.lv = nl;
+          } else if (e.stairCool <= 0 && m > 0.2 && !p.bot && e.stairTile !== ti) {
+            if (lv < MAX_LV && hasStairsAt(ti, lv) && (hasFloorAt(ti, lv + 1) || neighbours4(ti).some((n) => hasFloorAt(n, lv + 1)))) {
+              e.lv = lv + 1; e.stairCool = 0.55;
+            } else if (lv > 0 && hasStairsAt(ti, lv - 1)) {
+              e.lv = lv - 1; e.stairCool = 0.55;
+            }
+          }
+          e.stairTile = ti; // a level change happens when you step onto the stairs, not while you stand on them
         }
         const others = humansOf(standing).filter((o) => o !== e);
         if (others.length && !hub.freeRoam) {
@@ -1064,14 +1855,33 @@ GAMES.push({
           for (const [k, n] of Object.entries(b.inv)) give(e, k, n);
           b.taken = true; float(b.x, b.y - 0.5, 'Picked up the bag', '#d6ffe9');
         }
-        // Hunger and health (bots don't get hungry).
+        // Hunger, thirst, sleep, and health.
+        if (weather !== 'clear' && !sheltered(e)) e.thirst = Math.min(MAXTHIRST, (e.thirst ?? MAXTHIRST) + dt * 0.12);
+        if (e.sleeping) e.hp = Math.min(MAXHP, e.hp + dt * 0.4);
         if (!p.bot) {
           e.food = Math.max(0, e.food - dt / 42);
-          if (e.food <= 0) { e.hp -= dt / 8; if (e.hp <= 0) die(e); }
-          else if (e.food >= 5 && e.hp < MAXHP) e.hp = Math.min(MAXHP, e.hp + dt / (nearFire(e, 4) ? 4 : 12));
-        } else if (e.hp < MAXHP) e.hp = Math.min(MAXHP, e.hp + dt / 10);
+          e.thirst = Math.max(0, (e.thirst ?? MAXTHIRST) - dt / 38);
+          if (e.food <= 0 || e.thirst <= 0) { e.hp -= dt / 8; if (e.hp <= 0) die(e); }
+          else if (e.food >= 5 && e.thirst >= 5 && e.hp < MAXHP) e.hp = Math.min(MAXHP, e.hp + dt / (nearFire(e, 4) ? 4 : 12));
+        } else {
+          e.food = Math.max(0, (e.food ?? MAXFOOD) - dt / 60);
+          e.thirst = Math.max(0, (e.thirst ?? MAXTHIRST) - dt / 55);
+          if ((e.food <= 0 || e.thirst <= 0) && e.hp > 1) e.hp = Math.max(1, e.hp - dt / 12);
+          else if (e.food >= 4 && e.thirst >= 4 && e.hp < MAXHP) e.hp = Math.min(MAXHP, e.hp + dt / 10);
+        }
+      }
+      // Sleep to skip the night when all living humans are resting in a bed.
+      const livingHumans = humansOf(standing), bedList = stations('bed');
+      const nearBed = livingHumans.filter((h) => bedList.some((b) => dist(b, h) < 30)); // someone far from every bed, or with no bed, doesn't hold the night up
+      if (clock() >= 255 && clock() < 405 && nearBed.length && nearBed.every((h) => h.sleeping && bedAt(h) != null)) {
+        time += 405 - clock();
+        for (const h of standing) { h.sleeping = false; h.hp = Math.min(MAXHP, h.hp + 3); }
+        mobs = mobs.filter((m) => m.kind !== 'crawler');
+        banner = { big: 'Good morning!', small: 'You slept through the night.', t: 4 };
+        hub.tellAll('Everyone slept through the night!');
       }
       spaceBots(alive(list).filter((e) => !e.fly), dt);
+      clanTick(list, dt);
       if (bags.some((b) => b.taken)) bags = bags.filter((b) => !b.taken);
 
       // Creatures
@@ -1086,6 +1896,12 @@ GAMES.push({
       mobs = mobs.filter((m) => m.hp > 0 && hs.some((h) => dist(h, m) < 48));
       if ((spawnIn -= dt) <= 0) { spawnIn = isNight() ? 1.5 : 4; spawnMobs(list); }
 
+      // Planters ripen: about three minutes, twice as fast in the rain.
+      if ((plotIn = (plotIn || 0) - dt) <= 0) {
+        plotIn = 1;
+        const rate = (weather === 'rain' || weather === 'storm' ? 2 : 1) / 180;
+        for (const b of builds.values()) if (b.top?.k === 'plot' && b.top.g < 1) { const was = Math.floor(b.top.g * 3); b.top.g = Math.min(1, b.top.g + rate); if (Math.floor(b.top.g * 3) !== was || b.top.g >= 1) buildRev++; }
+      }
       // Regrowing trees, rocks and bushes.
       if ((regrowIn -= dt) <= 0) {
         regrowIn = 5;
@@ -1237,7 +2053,7 @@ GAMES.push({
         ctx.font = `${Math.max(12, s * 0.42)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(it.icon, cx + Math.cos(e.aim) * s * 0.62, cy + Math.sin(e.aim) * s * 0.62);
         ctx.font = `bold ${Math.max(11, s * 0.3)}px system-ui`; ctx.fillStyle = '#fff';
-        ctx.fillText(e.p.label, cx, cy - s * 0.7);
+        ctx.fillText(e.p.label + ((e.lv || 0) > 0 ? ` L${e.lv + 1}` : ''), cx, cy - s * 0.7);
       }
       for (const f of floaters) {
         ctx.globalAlpha = Math.min(1, f.t * 2); ctx.fillStyle = f.color; ctx.font = `bold ${Math.max(12, s * 0.36)}px system-ui`;
@@ -1263,6 +2079,16 @@ GAMES.push({
         }
         ctx.drawImage(darkPic, 0, 0, w, h);
       }
+      // Weather overlay (rain/storm).
+      if (weather !== 'clear') {
+        ctx.strokeStyle = weather === 'storm' ? 'rgba(180,210,255,.35)' : 'rgba(160,200,255,.22)';
+        ctx.lineWidth = 1.5;
+        const nDrops = weather === 'storm' ? 90 : 45;
+        for (let i = 0; i < nDrops; i++) {
+          const rx = ((i * 97 + time * 260) % w), ry = top + ((i * 53 + time * 520) % viewH);
+          ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 5, ry + 14); ctx.stroke();
+        }
+      }
       ctx.restore();
 
       // Top bar
@@ -1271,8 +2097,9 @@ GAMES.push({
       const c = clock(), night = c >= 300 && c < 405;
       const left = night ? 405 - c : c < 300 ? 300 - c : DAY - c + 300;
       const mmss = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+      const wIcon = weather === 'storm' ? '⛈️' : weather === 'rain' ? '🌧️' : '';
       ctx.font = 'bold 18px system-ui';
-      ctx.fillText(`Day ${dayNum()}   ${night ? '🌙 Morning in ' + mmss : c < 270 ? '☀️ Dark in ' + mmss : '🌆 Dark in ' + mmss}`, 230, top / 2);
+      ctx.fillText(`Day ${dayNum()}   ${night ? '🌙 Morning in ' + mmss : c < 270 ? '☀️ Dark in ' + mmss : '🌆 Dark in ' + mmss} ${wIcon}`, 230, top / 2);
       ctx.textAlign = 'right'; ctx.fillStyle = '#9aa0c3'; ctx.font = '14px system-ui';
       ctx.fillText(savedAt < 0 ? 'Not saved yet' : `Saved ${Math.max(0, Math.round(time - savedAt))} s ago`, w - 230, top / 2);
 
@@ -1283,9 +2110,10 @@ GAMES.push({
         ctx.fillStyle = '#161a2e'; ctx.beginPath(); ctx.roundRect(px, py, pw, PANEL - 16, 12); ctx.fill();
         ctx.fillStyle = e.p.color; ctx.beginPath(); ctx.arc(px + 16, py + 24, 7, 0, Kit.TAU); ctx.fill();
         ctx.textAlign = 'left'; ctx.fillStyle = '#eef0ff'; ctx.font = 'bold 14px system-ui';
-        ctx.fillText(e.p.label.slice(0, 12), px + 30, py + 15);
-        bar(ctx, px + 30, py + 28, 120, e.hp / MAXHP, '#ff5d73');
-        if (!e.p.bot) bar(ctx, px + 30, py + 38, 120, e.food / MAXFOOD, '#ffd166');
+        ctx.fillText(e.p.label.slice(0, 12) + (e.role ? ` (${e.role[0].toUpperCase()})` : ''), px + 30, py + 15);
+        bar(ctx, px + 30, py + 24, 120, e.hp / MAXHP, '#ff5d73');
+        bar(ctx, px + 30, py + 33, 120, e.food / MAXFOOD, '#ffd166');
+        bar(ctx, px + 30, py + 42, 120, (e.thirst ?? MAXTHIRST) / MAXTHIRST, '#4cc9f0');
         ctx.font = '22px system-ui'; ctx.textAlign = 'center'; ctx.fillText((ITEMS[e.sel] || ITEMS.hand).icon, px + pw - 30, py + 24);
         px += pw + 10;
         if (px + pw > w) break;
@@ -1304,7 +2132,7 @@ GAMES.push({
         ctx.fillStyle = b.k === 'base' ? '#a07a4a' : '#8d93a3'; ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
         for (const [sd, c] of Object.entries(b.edges || {})) {
           const h = sd === '0' || sd === '2', at = (sd === '1' || sd === '2' ? s : 0);
-          ctx.strokeStyle = c.k === 'door' ? '#ffd166' : c.k === 'wall' ? '#5b3d22' : '#cfd3de'; ctx.lineWidth = Math.max(3, s * 0.12);
+          ctx.strokeStyle = c.k === 'door' ? '#ffd166' : c.k === 'wall' ? '#5b3d22' : c.k === 'fence' ? '#a57b45' : '#cfd3de'; ctx.lineWidth = Math.max(3, s * 0.12);
           ctx.beginPath(); if (h) { ctx.moveTo(x, y + at); ctx.lineTo(x + s, y + at); } else { ctx.moveTo(x + at, y); ctx.lineTo(x + at, y + s); } ctx.stroke();
         }
         if (b.top) drawBuild(ctx, { k: b.top.k, hp: b.top.hp, n: 1 }, x, y, s, -1);
@@ -1314,6 +2142,11 @@ GAMES.push({
       else if (b.k === 'stonewall') { ctx.fillStyle = '#80838f'; ctx.fillRect(x + 1, y + 1, s - 2, s - 2); ctx.strokeStyle = '#5c5f6b'; ctx.lineWidth = 2; ctx.strokeRect(x + 3, y + 3, s / 2 - 4, s / 2 - 4); ctx.strokeRect(x + s / 2 + 1, y + s / 2 + 1, s / 2 - 4, s / 2 - 4); }
       else if (b.k === 'door') { ctx.fillStyle = '#9c6b3c'; ctx.fillRect(x + s * 0.1, y + 1, doorOpen(i) ? s * 0.18 : s * 0.8, s - 2); ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.arc(x + s * 0.72, y + s / 2, s * 0.06, 0, Kit.TAU); ctx.fill(); }
       else if (b.k === 'chest') { ctx.fillStyle = '#7a5230'; ctx.fillRect(x + s * 0.18, y + s * 0.28, s * 0.64, s * 0.46); ctx.fillStyle = '#ffd166'; ctx.fillRect(x + s * 0.45, y + s * 0.45, s * 0.1, s * 0.14); }
+      else if (b.k === 'bench') { ctx.fillStyle = '#9c6b3c'; ctx.fillRect(x + s * 0.14, y + s * 0.2, s * 0.72, s * 0.6); ctx.fillStyle = '#5c5f6b'; ctx.fillRect(x + s * 0.22, y + s * 0.28, s * 0.26, s * 0.18); }
+      else if (b.k === 'well') { ctx.fillStyle = '#8d93a3'; ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, s * 0.36, 0, Kit.TAU); ctx.fill(); ctx.fillStyle = '#2d7dd2'; ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, s * 0.24, 0, Kit.TAU); ctx.fill(); }
+      else if (b.k === 'post') { ctx.fillStyle = '#7a5230'; ctx.fillRect(x + s * 0.18, y + s * 0.18, s * 0.64, s * 0.64); ctx.fillStyle = '#8f4738'; ctx.fillRect(x + s * 0.1, y + s * 0.1, s * 0.8, s * 0.2); ctx.fillStyle = '#ffd166'; ctx.fillRect(x + s * 0.44, y + s * 0.5, s * 0.12, s * 0.12); }
+      else if (b.k === 'cook') { ctx.fillStyle = '#b36a4a'; ctx.fillRect(x + s * 0.16, y + s * 0.22, s * 0.68, s * 0.6); ctx.fillStyle = '#2b2b33'; ctx.fillRect(x + s * 0.3, y + s * 0.5, s * 0.4, s * 0.22); ctx.fillStyle = '#ff9f1c'; ctx.fillRect(x + s * 0.4, y + s * 0.58, s * 0.2, s * 0.1); }
+      else if (b.k === 'stairs') { ctx.fillStyle = '#9c6b3c'; for (let k = 0; k < 4; k++) ctx.fillRect(x + s * 0.2, y + s * (0.15 + k * 0.18), s * 0.6, s * 0.12); }
       else if (b.k === 'bed') { ctx.fillStyle = '#8c2f39'; ctx.fillRect(x + s * 0.15, y + s * 0.05, s * 0.7, s * 0.9); ctx.fillStyle = '#f1f1f1'; ctx.fillRect(x + s * 0.22, y + s * 0.1, s * 0.56, s * 0.22); }
       else if (b.k === 'fire') {
         ctx.fillStyle = '#6c6f7b';
@@ -1332,19 +2165,44 @@ GAMES.push({
     if (typeof fetch === 'function') fetch('/save/outpost').then((r) => r.json()).then(start).catch(() => start(null));
     else start(null);
 
+    function migrateAction(p, act) {
+      const e = [...heroes.values()].find((h) => h.p === p);
+      if (!e) return;
+      if (act === 'rebuild') { migrateMode = 'rebuild'; return; }
+      if (act === 'back') { migrateMode = 'prompt'; return; }
+      if (act === 'skip') { migrateMode = null; return; }
+      if (act === 'demolish') {
+        for (const u of unsupportedList) removeAt(e, u.i, 4, u.lv);
+        unsupportedList = []; migrateMode = null; save();
+        hub.tellAll('Demolished unsupported upper-level structures (half back)');
+        return;
+      }
+      if (act === 'confirm') {
+        for (const u of unsupportedList) {
+          const b = builds.get(u.i);
+          if (!b || !b.levels?.[u.lv]) continue;
+          const below = levelData(b, u.lv - 1);
+          if (below) { below.edges = below.edges || {}; if (!Object.keys(below.edges).length) below.edges[0] = { k: 'wall', hp: BUILD.wall.hp, n: 1 }; }
+        }
+        buildRev++; fireDirty = true; fieldIn = 0;
+        unsupportedList = []; migrateMode = null; save();
+        hub.tellAll('Rebuilt supporting walls for highlighted structures');
+      }
+    }
     return {
-      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, demolishAll, setFly,
+      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, banishBot, banPlayer, demolishAll, setFly, migrateAction,
       get ended() { return false; }, endText: '', next() {},
-      destroy() { save(true); if (typeof removeEventListener === 'function') removeEventListener('beforeunload', onUnload); },
+      destroy() { for (const t of pendingTimers) clearTimeout(t); pendingTimers.clear(); save(true); if (typeof removeEventListener === 'function') removeEventListener('beforeunload', onUnload); },
       // Read-only look at the world, for the 3D view.
-      view: () => ({ ready, seed, W, H, terrain, nodeT, builds, mobs, heroes, bags, floaters, banner, ITEMS, BUILD, MAXHP, MAXFOOD,
-        buildRev, day: dayNum(), clock: clock(), dark: darkness(), present: ready ? present() : [], ghost, kitFor, house: ready ? missing() : [], doorOpen, stock }),
+      view: () => ({ ready, seed, W, H, WALL_H, terrain, nodeT, builds, mobs, heroes, bags, floaters, banner, PIECES, ITEMS, BUILD, MAXHP, MAXFOOD, MAXTHIRST,
+        weather, buildRev, day: dayNum(), clock: clock(), dark: darkness(), present: ready ? present() : [], ghost, kitFor, house: ready ? missing() : [], doorOpen, stock,
+        unsupported: unsupportedList, migrateMode }),
       _debug: () => ({
         day: dayNum(), clock: Math.round(clock()), mobs: mobs.map((m) => m.kind).join(','), builds: builds.size, changed: changed.size, bags: bags.length,
         heroes: [...heroes.values()].map((e) => `${e.p.label}:${e.hp.toFixed(1)}hp ${e.food.toFixed(1)}f ${JSON.stringify(e.inv)} @${e.x.toFixed(1)},${e.y.toFixed(1)}${e.dead > 0 ? ' dead' : ''}`),
         land: terrain ? terrain.filter((t) => t !== WATER).length / (W * H) : 0, snapshot: ready ? snapshot().length : 0,
       }),
-      _test: { craft: (p, n) => onButton(p, 'c' + n), heroes, builds, time: (t) => { time = t; }, snapshot, restore, ITEMS, RECIPES },
+      _test: { craft: (p, n) => onButton(p, 'c' + n), heroes, builds, time: (t) => { if (t !== undefined) time = t; return time; }, onDuty, clan, banned, snapshot, restore, ITEMS, RECIPES },
     };
   },
 });

@@ -116,6 +116,7 @@
 </div>
 
 <script src="qr.js"></script>
+<script src="icons.js"></script>
 <script>
   const GAMES = []; // each file in games/ adds itself here
   const COLORS = ['#ff5d73', '#4cc9f0', '#ffd166', '#06d6a0', '#b388ff', '#ff9f1c', '#f15bb5', '#9ef01a', '#f8f9fa'];
@@ -137,6 +138,7 @@
     hostId: null,
     get skill() { return settings.skill; },
     send(id, msg) { if (!replaced && ws && ws.readyState === 1 && hub.players.has(id)) ws.send(JSON.stringify({ t: 'to', id, msg })); },
+    kick(id) { if (!replaced && ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'kick', id })); }, // the server signs that phone out
     tell(id, text) { this.send(id, { t: 'msg', text }); },
     tellAll(text) { for (const p of this.players.values()) this.tell(p.id, text); },
     list() { return [...this.players.values()].sort((a, b) => a.num - b.num); },
@@ -280,16 +282,17 @@
 
   // ---- Game setup: bots and their skill, shown after a game is picked ----
   let setupIdx = null;
-  function botsFor(def) { return Math.min(8, Math.max(settings.bots, (def.minPlayers || 1) - hub.list().length)); }
+  function botsFor(def) { if (def.fixedBots) return def.fixedBots; return Math.min(8, Math.max(settings.bots, (def.minPlayers || 1) - hub.list().length)); }
   function renderSettings() {
     const def = GAMES[setupIdx];
     if (!def) return;
+    $('botsBtn').hidden = !!def.fixedBots; $('botsBtn').style.display = def.fixedBots ? 'none' : '';
     $('botsBtn').innerHTML = `🤖 Bots: <span>${settings.bots}</span>`;
     $('skillBtn').innerHTML = `🎯 Bot skill: <span>${SKILLS[settings.skill]}</span>`;
     $('worldBtn').hidden = !def.newWorld;
     $('worldBtn').innerHTML = `🌍 World: <span>${newWorld ? 'Start a new one' : 'Carry on'}</span>`;
     const n = botsFor(def);
-    $('botNote').textContent = n > settings.bots ? `${def.name} needs at least ${def.minPlayers} players, so ${n} bot${n > 1 ? 's' : ''} will join.` : '';
+    $('botNote').textContent = def.fixedBots ? `${def.name} always has its clan of ${def.fixedBots} bots (more are born over time).` : n > settings.bots ? `${def.name} needs at least ${def.minPlayers} players, so ${n} bot${n > 1 ? 's' : ''} will join.` : '';
     if (def.newWorld && newWorld) $('botNote').textContent = 'A new world replaces the saved one, and everyone starts again with empty hands.';
   }
   let newWorld = false;
@@ -332,7 +335,7 @@
 
   // Blinking border, moved by the host phone's arrows (or the laptop's arrow keys).
   let focusKey = 'g0';
-  const navItems = () => [...document.querySelectorAll(acctOpen ? '#accounts [data-nav]' : setupIdx === null ? '#cards [data-nav]' : '#setup [data-nav]')];
+  const navItems = () => [...document.querySelectorAll(acctOpen ? '#accounts [data-nav]' : setupIdx === null ? '#cards [data-nav]' : '#setup [data-nav]')].filter((el) => !el.hidden && el.style.display !== 'none');
 
   // ---- Players (accounts) panel ----
   let acctOpen = false, acctList = [];

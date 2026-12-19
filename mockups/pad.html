@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pad mockup 2</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="icons.js"></script><script src="menubar.js"></script>
+<style>
+  /* ---- Edit these to restyle ---- */
+  :root {
+    --bg: #0d1020; --panel: #1a1f3a; --line: #2f3760; --text: #eef0ff; --me: #ff5d73; --accent: #7cf0c5;
+    --circle: 150px;   /* left circle */
+    --big: 66px;       /* A and B */
+    --small: 34px;     /* little buttons */
+    --slot: 36px;      /* hotbar slot on the phone */
+  }
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; touch-action: none; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px system-ui, sans-serif; padding: 16px; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .bar select, .bar input, .bar button, #editTools button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font: inherit; cursor: pointer; }
+  .bar button.on { border-color: var(--accent); color: var(--accent); }
+  #editTools { display: none; gap: 8px; align-items: center; margin-bottom: 12px; }
+  body.editing #editTools { display: flex; }
+  .row { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+
+  /* ---- The phone ---- */
+  .phone { width: 640px; height: 300px; background: #11152b; border: 3px solid var(--line); border-radius: 34px; position: relative; flex: none; overflow: hidden; }
+  .el { position: absolute; transform-origin: top left; z-index: 1; }
+  #moveZone { position: absolute; left: 0; top: 0; width: 46%; height: 100%; z-index: 0; }
+  .phone:not(.playing) #moveZone { display: none; }
+  #fring { position: absolute; display: none; z-index: 2; pointer-events: none; }
+  .phone.playing:not(.editing) #move { visibility: hidden; }
+  .editing .el { outline: 2px dashed #fff8; outline-offset: 3px; cursor: move; }
+  .editing .el.picked { outline: 2px solid #ffd166; }
+  .ring { width: var(--circle); height: var(--circle); border-radius: 50%; border: 2px solid var(--line); background: var(--panel); }
+  .ring .knob { position: absolute; width: 38%; height: 38%; left: 31%; top: 31%; border-radius: 50%; background: var(--me); opacity: .85; pointer-events: none; }
+  .arrows { position: absolute; inset: 0; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  .arrows i { position: absolute; border: 11px solid transparent; }
+  .arrows .u { left: calc(50% - 11px); top: 8%; border-bottom: 18px solid #5d6aa8; border-top: 0; }
+  .arrows .d { left: calc(50% - 11px); bottom: 8%; border-top: 18px solid #5d6aa8; border-bottom: 0; }
+  .arrows .l { top: calc(50% - 11px); left: 8%; border-right: 18px solid #5d6aa8; border-left: 0; }
+  .arrows .r { top: calc(50% - 11px); right: 8%; border-left: 18px solid #5d6aa8; border-right: 0; }
+  .arrows i.hit.u { border-bottom-color: var(--me); } .arrows i.hit.d { border-top-color: var(--me); } .arrows i.hit.l { border-right-color: var(--me); } .arrows i.hit.r { border-left-color: var(--me); }
+  .ring.menu .knob { opacity: 0; } .ring.menu .arrows { opacity: 1; }
+  .btn { border-radius: 50%; border: 2px solid var(--line); background: var(--panel); color: var(--text); font: 700 16px system-ui; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
+  .btn.down { filter: brightness(.75); }
+  .btn span { display: inline-block; white-space: nowrap; }
+  #A { width: var(--big); height: var(--big); background: var(--me); border-color: var(--me); color: #0d0f1c; }
+  #B { width: calc(var(--big) * .8); height: calc(var(--big) * .8); }
+  .small { width: var(--small); height: var(--small); font-size: 17px; }
+  #hot { display: flex; align-items: center; position: absolute; } #hot .mrow { display: flex; gap: 4px; align-items: center; }
+  .slot, .cell { position: relative; } .slot { width: var(--slot); height: var(--slot); border-radius: 10px; border: 2px solid var(--line); background: var(--panel); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .slot img, .cell img { width: 82%; height: 82%; }
+  .mbar { display: flex; gap: 4px; justify-content: center; }
+  .up { position: absolute; left: 50%; transform: translateX(-50%); bottom: 100%; padding-bottom: 5px; display: flex; flex-direction: column-reverse; gap: 5px; }
+  .kids::after { content: "▴"; position: absolute; top: -1px; right: 3px; font-size: 11px; color: #ffd166; line-height: 1; }
+  .open { border-color: #ffd166 !important; background: #3a3320 !important; } .has:not(.open):not(.sel) { border-color: #5d6aa8; }
+  .slot.sel { border-color: var(--accent); background: #23305a; }
+  .rb { width: 46px; height: 46px; font-size: 22px; }
+  .rb.on { border-color: var(--accent); color: var(--accent); }
+  #gear { position: absolute; top: 8px; right: 12px; width: 34px; height: 34px; font-size: 19px; z-index: 5; }
+  #gear.on { border-color: #ffd166; color: #ffd166; }
+
+  /* ---- The laptop screen: only the game ---- */
+  .screen { width: 640px; height: 360px; background: #000; border: 3px solid var(--line); border-radius: 10px; position: relative; overflow: hidden; flex: none; }
+  .sky { position: absolute; left: 0; right: 0; top: 0; height: 40%; background: #7fb6e8; }
+  .world { position: absolute; inset: 0; background: repeating-linear-gradient(180deg, #3f7d45 0 40px, #478a4d 40px 80px); background-position: 0 220px; top: 40%; }
+  .tree { position: absolute; width: 44px; height: 90px; background: #1f5a2a; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+  .actor { position: absolute; bottom: 70px; width: 32px; height: 56px; border-radius: 6px; border-top: 14px solid #e8b48a; }
+  #hero { left: calc(50% - 16px); background: #a22; transition: bottom .3s; }
+  #bot { left: calc(50% + 70px); background: #3a7ca5; }
+  #bot::after { content: '▼'; position: absolute; top: -34px; left: 8px; color: var(--accent); font-size: 14px; }
+  #inHand { position: absolute; width: 30px; height: 30px; left: calc(50% + 8px); bottom: 96px; }
+  .hud { position: absolute; left: 12px; top: 10px; background: #0008; border-radius: 8px; padding: 4px 10px; font-weight: 600; }
+  .shot { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); } .shot .mbar { gap: 6px; } .shot .up { gap: 6px; padding-bottom: 6px; }
+  .cell { background: #161a30; border: 2px solid var(--line); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  .shot .cell { width: 44px; height: 44px; }
+  .sel { border-color: var(--accent) !important; background: #23305a !important; }
+  .overlay { position: absolute; inset: 0; background: #0b0e1fe8; display: none; align-items: center; justify-content: center; }
+  .overlay.on { display: flex; }
+  .panelwrap { width: 82%; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; } .tabs .cell { flex: 1; height: 32px; font-size: 16px; }
+  .grid { display: grid; gap: 8px; } .grid .cell { height: 58px; font-size: 26px; }
+  #buildGrid .cell { height: 34px; font-size: 18px; }
+  .built { background: #7a5a36 !important; }
+  .orders { width: 240px; }
+  .orders .cell { height: 38px; margin-bottom: 6px; justify-content: flex-start; padding-left: 12px; font-size: 20px; gap: 10px; }
+  #scene { position: absolute; inset: 0; } .bw #scene { filter: grayscale(1) brightness(.9); }
+  #plan { position: absolute; inset: 0; display: none; pointer-events: none; } .bw #plan { display: block; }
+  .blk { position: absolute; width: 9%; height: 13%; border-radius: 3px; display: flex; align-items: center; justify-content: center; transform: translate(-50%,-50%); }
+  .blk.done img { filter: grayscale(1); }
+  .blk.ph { border: 2px dashed var(--accent); background: #7cf0c518; } .blk.ph img { opacity: .5; filter: grayscale(1) brightness(1.4); }
+  #cursor { position: absolute; width: 9%; height: 13%; border: 3px solid #ffd166; border-radius: 4px; transform: translate(-50%,-50%); box-shadow: 0 0 10px #ffd166; }
+  .dim { position: absolute; inset: 0; background: #000b; display: none; } .dim.on { display: block; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <select id="acct"></select><input id="newAcct" placeholder="New account" size="12"><button id="addAcct">Add</button>
+  <button id="editBtn">Edit pad</button>
+</div>
+<div id="editTools">
+  <span id="pickedName" style="color:var(--accent)">Pick a control</span>
+  <label>Size <input type="range" id="sizeR" min="50" max="180" value="100"></label>
+  <button id="swap">Swap hands</button><button id="reset">Reset</button>
+</div>
+<div class="row">
+  <div class="phone" id="phone">
+    <button class="btn" id="gear" title="settings">⚙</button>
+    <div id="moveZone"></div>
+    <div class="ring" id="fring"><div class="knob" id="fknob"></div></div>
+    <div class="el ring" id="move" data-el="move"><div class="arrows"><i class="u"></i><i class="d"></i><i class="l"></i><i class="r"></i></div><div class="knob" id="knob"></div></div>
+    <div class="el btn" id="A" data-el="A"><span id="lblA">USE</span></div>
+    <div class="el btn" id="B" data-el="B"><span id="lblB">ORDERS</span></div>
+    <div class="el" id="hot" data-el="hot"><div class="up" id="hotUp"></div><div class="mrow"><button class="btn small" id="prev">◀</button><div id="slots"></div><button class="btn small" id="next">▶</button></div></div>
+    <button class="el btn rb" id="bFly" data-el="bFly">🕊️</button>
+    <button class="el btn rb" id="bBag" data-el="bBag">🎒</button>
+    <button class="el btn rb" id="bBuild" data-el="bBuild">🏠</button>
+    <button class="el btn rb" id="bMap" data-el="bMap">🗺️</button>
+  </div>
+  <div class="screen" id="screen">
+    <div id="scene"><div class="sky"></div><div class="world" id="world"></div>
+    <div class="tree" style="left:90px;top:120px"></div><div class="tree" style="left:520px;top:130px"></div><div class="tree" style="left:330px;top:150px;transform:scale(.7)"></div>
+    <div class="actor" id="hero"></div><div class="actor" id="bot"></div><div id="inHand"></div></div>
+    <div class="hud" id="hud">Day 3 · ♥ 8 · 🍖 6</div>
+    <div class="shot" id="shot"><div class="up" id="shotUp"></div><div id="shotRow"></div></div>
+    <div class="overlay" id="bag"><div class="panelwrap"><div class="tabs" id="tabs"></div><div class="grid" id="bagGrid" style="grid-template-columns:repeat(4,1fr)"></div></div></div>
+    <div id="plan"><div id="cursor"></div></div>
+    <div class="overlay" id="map"><div style="width:84%;height:80%;background:#2f5d3a;border-radius:10px;position:relative"><div id="mapDot" style="position:absolute;left:50%;top:50%;width:14px;height:14px;border-radius:50%;background:var(--me);border:2px solid #fff"></div></div></div>
+    <div class="overlay" id="ordersO"><div class="orders" id="ordersList"></div></div>
+    <div class="dim" id="dim"></div>
+  </div>
+</div>
+
+<script>
+// ---- Things to edit: what is on the phone and the screen ----
+const HOT_TREE = [ // the normal menu: types, each opens a bar of what is in it
+  { id: 'tools', icon: 'axe', kids: [{ id: 'hand' }, { id: 'axe' }, { id: 'pick' }, { id: 'rod' }, { id: 'armor' }] },
+  { id: 'food', icon: 'stew', kids: [{ id: 'berries' }, { id: 'meat' }, { id: 'stew' }, { id: 'veg' }] },
+  { id: 'mats', icon: 'wood', kids: [{ id: 'wood' }, { id: 'stone' }, { id: 'fibre' }] },
+];
+const BUILD_TREE = [ // the build menu: the same kind of bar
+  { id: 'floors', icon: 'floor_wood', kids: [{ id: 'foundation' }, { id: 'floor_wood' }, { id: 'floor_stone' }] },
+  { id: 'walls', icon: 'wall_stone', kids: [{ id: 'wall_wood' }, { id: 'wall_stone' }, { id: 'fence' }, { id: 'door' }] },
+  { id: 'roofs', icon: 'roof', kids: [{ id: 'roof' }, { id: 'roof_flat' }] },
+  { id: 'furn', icon: 'bed', kids: [{ id: 'bed' }, { id: 'chest' }, { id: 'bench' }, { id: 'well' }] },
+  { id: 'stations', icon: 'cook', kids: [{ id: 'cook' }, { id: 'bench_work' }, { id: 'post' }] },
+  { id: 'farm', icon: 'plot', kids: [{ id: 'plot' }] },
+];
+const RB = { bFly: 'fly', bBag: 'bag', bBuild: 'build', bMap: 'map' }; // round buttons: fly, bag, build, map
+const TABS = ['axe', 'floor_wood', 'stew', 'wood', 'chest'];
+const BAG = ['wood', 'stone', 'fibre', 'berries', 'meat', 'axe', 'pick', 'stew'];
+
+const ORDERS = [['🤝', 'follow'], ['📍', 'here'], ['✋', 'wait'], ['🪓', 'role'], ['⛺', 'banish']];
+
+const $ = (id) => document.getElementById(id);
+const S = { mode: 'play', tab: 0, bi: 0, brow: 0, bx: 4, by: 2, ord: 0, fly: false, sleep: false };
+const built = new Map([[13, { p: 'wall_wood' }], [14, { p: 'wall_wood' }], [15, { p: 'wall_stone' }], [23, { p: 'floor_wood' }], [36, { p: 'bed', ph: 1 }], [37, { p: 'door', ph: 1 }]]);
+const mk = (box, items, cls = 'cell', fn) => { box.innerHTML = ''; return items.map((t, i) => { const d = document.createElement('div'); d.className = cls; d.textContent = t; if (fn) d.onclick = () => fn(i); box.appendChild(d); return d; }); };
+
+const hotMenu = MenuBar({ items: HOT_TREE, cur: 'hand', onChange: () => render() }), buildMenu = MenuBar({ items: BUILD_TREE, cur: 'wall_wood', onChange: () => render() });
+const menuNow = () => (S.mode === 'build' ? buildMenu : hotMenu);
+for (const m of [hotMenu, buildMenu]) { m.attach({ row: $('slots'), up: $('hotUp'), cls: 'slot', live: true }); m.attach({ row: $('shotRow'), up: $('shotUp'), cls: 'cell' }); }
+
+const icoCells = (box, ids) => { box.innerHTML = ''; return ids.map((id) => { const d = document.createElement('div'); d.className = 'cell'; d.appendChild(Icons.img(id)); box.appendChild(d); return d; }); };
+const tabCells = icoCells($('tabs'), TABS), bagCells = icoCells($('bagGrid'), BAG);
+
+const orderCells = mk($('ordersList'), ORDERS.map((o) => o[0]));
+
+function setMode(m) { S.mode = m; S.ord = 0; render(); }
+const toggle = (m) => setMode(S.mode === m ? 'play' : m);
+
+function labels() {
+  const m = S.mode, held = hotMenu.cur;
+  const a = { play: ['berries', 'meat', 'stew', 'veg'].includes(held) ? 'EAT' : ['hand', 'wood', 'stone', 'fibre'].includes(held) ? 'USE' : 'HIT', bag: 'HOLD', build: built.has(S.by * 10 + S.bx) ? 'REMOVE' : 'PLACE', map: 'ZOOM', ordersO: 'ORDER' }[m];
+  $('lblA').textContent = a; $('lblB').textContent = m === 'play' ? 'ORDERS' : 'BACK';
+  fit($('A')); fit($('B'));
+}
+function fit(btn) { const sp = btn.querySelector('span'); let z = 20; sp.style.fontSize = z + 'px'; const max = btn.clientWidth * 0.8; while (z > 8 && sp.offsetWidth > max) { z--; sp.style.fontSize = z + 'px'; } }
+
+function render() {
+  const m = S.mode;
+  for (const id of ['bag', 'map', 'ordersO']) $(id).classList.toggle('on', m === id);
+  $('move').classList.toggle('menu', m !== 'play'); phone.classList.toggle('playing', m === 'play');
+  menuNow().draw();
+
+  $('scene').parentElement.classList.toggle('bw', m === 'build');
+  $('inHand').innerHTML = ''; $('inHand').appendChild(Icons.img(hotMenu.cur));
+  tabCells.forEach((c, i) => { c.classList.toggle('sel', i === S.tab); c.style.opacity = i === S.tab ? 1 : .55; });
+  bagCells.forEach((c, i) => c.classList.toggle('sel', m === 'bag' && i === S.brow * 4 + S.bi));
+  $('plan').querySelectorAll('.blk').forEach((b) => b.remove());
+  for (const [i, v] of built) { const b = document.createElement('div'); b.className = 'blk ' + (v.ph ? 'ph' : 'done'); b.appendChild(Icons.img(v.p)); b.style.left = 10 + (i % 10) * 8.9 + '%'; b.style.top = 48 + Math.floor(i / 10) * 9 + '%'; $('plan').appendChild(b); }
+  $('cursor').style.left = 10 + S.bx * 8.9 + '%'; $('cursor').style.top = 48 + S.by * 9 + '%';
+  orderCells.forEach((c, i) => c.classList.toggle('sel', i === S.ord));
+  for (const [el, id] of Object.entries(RB)) $(el).classList.toggle('on', S.mode === id || (id === 'fly' && S.fly));
+  $('hero').style.bottom = S.fly ? '120px' : '70px'; $('dim').classList.toggle('on', S.sleep);
+  labels();
+}
+
+// The left circle: a stick in play, four points in every menu. The little arrows page through tabs and pieces.
+function press(d) { // 0 up, 1 right, 2 down, 3 left
+  const m = S.mode;
+  if (m === 'bag') { if (d === 0) S.brow = Math.max(0, S.brow - 1); else if (d === 2) S.brow = Math.min(1, S.brow + 1); else S.bi = (S.bi + (d === 1 ? 1 : 3)) % 4; }
+  else if (m === 'build') { if (d === 0) S.by = Math.max(0, S.by - 1); else if (d === 2) S.by = Math.min(4, S.by + 1); else S.bx = Math.max(0, Math.min(9, S.bx + (d === 1 ? 1 : -1))); }
+  else if (m === 'ordersO') S.ord = Math.max(0, Math.min(ORDERS.length - 1, S.ord + (d === 2 ? 1 : d === 0 ? -1 : 0)));
+  else if (m === 'map') { const dot = $('mapDot'); dot.style.left = (parseFloat(dot.style.left) + (d === 1 ? 5 : d === 3 ? -5 : 0)) + '%'; dot.style.top = (parseFloat(dot.style.top) + (d === 2 ? 5 : d === 0 ? -5 : 0)) + '%'; }
+  render();
+}
+function page(d) { // the little ◀ ▶
+  if (S.mode === 'play') hotMenu.next(d);
+  else if (S.mode === 'bag') S.tab = (S.tab + d + TABS.length) % TABS.length;
+  else if (S.mode === 'build') buildMenu.next(d);
+  render();
+}
+function act() {
+  const m = S.mode;
+  if (m === 'play') { $('screen').animate([{ filter: 'brightness(1.6)' }, { filter: 'none' }], 120); }
+  else if (m === 'build') { const i = S.by * 10 + S.bx; built.has(i) ? built.delete(i) : built.set(i, { p: buildMenu.cur, ph: 1 }); }
+  else if (m === 'bag') { hotMenu.set(BAG[S.brow * 4 + S.bi]); setMode('play'); return; }
+  else if (m === 'ordersO') { setMode('play'); return; }
+  render();
+}
+function back() { if ((S.mode === 'play' || S.mode === 'build') && menuNow().back()) return; if (S.mode === 'play') setMode('ordersO'); else setMode('play'); }
+function strip(id) {
+  if (id === 'fly') { S.fly = !S.fly; setMode('play'); }
+  else if (id === 'sleep') { S.sleep = !S.sleep; setMode('play'); }
+
+  else if (id === 'craft') { S.tab = 1; setMode('bag'); }
+  else toggle(id);
+}
+
+// ---- Playing: the stick appears under your thumb wherever you touch the left part of the screen ----
+const zone = $('moveZone'), fring = $('fring'), fknob = $('fknob'); let fdrag = null;
+zone.addEventListener('pointerdown', (e) => {
+  if (editing || S.mode !== 'play') return; e.preventDefault();
+  const pr = phone.getBoundingClientRect(), size = 150 * (cfg.move.s / 100);
+  Object.assign(fring.style, { display: 'block', width: size + 'px', height: size + 'px', left: e.clientX - pr.left - size / 2 + 'px', top: e.clientY - pr.top - size / 2 + 'px' });
+  fdrag = e.pointerId; zone.setPointerCapture(e.pointerId); floatTo(e);
+});
+function floatTo(e) {
+  const r = fring.getBoundingClientRect(), R = r.width / 2; let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R); const m = Math.hypot(dx, dy);
+  if (m > R * .62) { dx *= R * .62 / m; dy *= R * .62 / m; }
+  fknob.style.transform = `translate(${dx}px,${dy}px)`; gy += dy / R * 4; $('world').style.backgroundPosition = `${-lx * .3}px ${gy}px`;
+}
+zone.addEventListener('pointermove', (e) => { if (e.pointerId === fdrag) floatTo(e); });
+const fend = (e) => { if (e.pointerId !== fdrag) return; fdrag = null; fring.style.display = 'none'; fknob.style.transform = ''; };
+zone.addEventListener('pointerup', fend); zone.addEventListener('pointercancel', fend);
+
+// ---- The circle (fixed: it is the four-point pad in menus) ----
+const mv = $('move'), knob = $('knob'); let drag = null, rep = null, lastDir = -1;
+const dirOf = (dx, dy) => (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0));
+function ringVec(e) { const r = mv.getBoundingClientRect(), R = r.width / 2; let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R); const m = Math.hypot(dx, dy); if (m > R * .62) { dx *= R * .62 / m; dy *= R * .62 / m; } return [dx, dy, R]; }
+mv.onpointerdown = (e) => { if (editing) return; mv.setPointerCapture(e.pointerId); drag = true; moveTo(e); };
+mv.onpointermove = (e) => { if (drag) moveTo(e); };
+mv.onpointerup = mv.onpointercancel = () => { drag = null; clearInterval(rep); lastDir = -1; knob.style.transform = ''; document.querySelectorAll('.arrows i').forEach((i) => i.classList.remove('hit')); };
+function moveTo(e) {
+  const [dx, dy, R] = ringVec(e);
+  if (S.mode === 'play') return;
+  if (Math.hypot(dx, dy) < R * .2) return;
+  const d = dirOf(dx, dy); document.querySelectorAll('.arrows i').forEach((i, k) => i.classList.toggle('hit', k === d));
+  if (d !== lastDir) { lastDir = d; press(d); clearInterval(rep); rep = setInterval(() => press(d), 230); }
+}
+let gy = 220, lx = 0;
+// ---- Swipe anywhere on the phone's empty space to look around ----
+$('phone').addEventListener('pointerdown', (e) => {
+  if (editing || S.mode !== 'play' || e.target.closest('.el, #gear') || e.target.id === 'moveZone') return;
+  let px = e.clientX; const move = (ev) => { lx += (ev.clientX - px); px = ev.clientX; document.querySelectorAll('.tree').forEach((t, i) => { t.style.marginLeft = (lx * (1 + i * .2)) + 'px'; }); $('world').style.backgroundPosition = `${-lx * .3}px ${gy}px`; }, up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+});
+
+// ---- Buttons ----
+const tap = (el, fn) => { el.addEventListener('pointerdown', (e) => { if (editing) return; e.preventDefault(); el.classList.add('down'); fn(); }); const up = () => el.classList.remove('down'); el.addEventListener('pointerup', up); el.addEventListener('pointerleave', up); };
+tap($('A'), act); tap($('B'), back); tap($('prev'), () => page(-1)); tap($('next'), () => page(1));
+for (const [el, id] of Object.entries(RB)) tap($(el), () => strip(id));
+document.addEventListener('keydown', (e) => {
+  const k = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 }[e.key]; if (k !== undefined) press(k);
+  if (e.key === 'Enter') act(); if (e.key === 'Escape') back(); if (e.key === '[') page(-1); if (e.key === ']') page(1);
+
+});
+
+// ---- Layout: each account keeps its own; ⚙ edits it ----
+const EL = ['move', 'A', 'B', 'hot', 'bFly', 'bBag', 'bBuild', 'bMap'];
+const DEF = { move: { x: 0.03, y: 0.3, s: 100 }, A: { x: 0.87, y: 0.52, s: 100 }, B: { x: 0.75, y: 0.6, s: 100 }, hot: { x: 0.17, y: 0.84, s: 100 }, bBuild: { x: 0.74, y: 0.8, s: 100 }, bFly: { x: 0.82, y: 0.8, s: 100 }, bBag: { x: 0.9, y: 0.8, s: 100 }, bMap: { x: 0.02, y: 0.03, s: 100 } };
+let cfg = JSON.parse(JSON.stringify(DEF)), editing = false, picked = null, account = null;
+const phone = $('phone'), store = () => JSON.parse(localStorage.getItem('pad2-layouts') || '{}');
+function place() { const W = phone.clientWidth, H = phone.clientHeight; for (const k of EL) { const el = $(k), c = cfg[k]; el.style.left = c.x * W + 'px'; el.style.top = c.y * H + 'px'; el.style.transform = `scale(${c.s / 100})`; } fit($('A')); fit($('B')); }
+const save = () => { const all = store(); all[account] = cfg; localStorage.setItem('pad2-layouts', JSON.stringify(all)); };
+function loadAccount(n) { account = n; localStorage.setItem('pad2-account', n); cfg = Object.assign(JSON.parse(JSON.stringify(DEF)), store()[n] || {}); picked = null; $('pickedName').textContent = 'Pick a control'; document.querySelectorAll('.picked').forEach((x) => x.classList.remove('picked')); place(); }
+function accounts() { const names = JSON.parse(localStorage.getItem('pad2-accounts') || '["Ada","Tester","Guest"]'); $('acct').innerHTML = names.map((n) => '<option>' + n + '</option>').join(''); $('acct').value = account || localStorage.getItem('pad2-account') || names[0]; }
+$('acct').onchange = () => loadAccount($('acct').value);
+$('addAcct').onclick = () => { const n = $('newAcct').value.trim(); if (!n) return; const names = JSON.parse(localStorage.getItem('pad2-accounts') || '["Ada","Tester","Guest"]'); if (!names.includes(n)) names.push(n); localStorage.setItem('pad2-accounts', JSON.stringify(names)); $('newAcct').value = ''; account = n; accounts(); loadAccount(n); };
+function toggleEdit() { editing = !editing; document.body.classList.toggle('editing', editing); phone.classList.toggle('editing', editing); $('gear').classList.toggle('on', editing); $('editBtn').classList.toggle('on', editing); $('editBtn').textContent = editing ? 'Done' : 'Edit pad'; if (editing) setMode('play'); }
+$('editBtn').onclick = toggleEdit; $('gear').onclick = toggleEdit;
+phone.addEventListener('pointerdown', (e) => {
+  if (!editing) return; const el = e.target.closest('.el'); if (!el) return;
+  e.stopPropagation(); e.preventDefault(); picked = el.dataset.el; document.querySelectorAll('.picked').forEach((x) => x.classList.remove('picked')); el.classList.add('picked');
+  $('pickedName').textContent = { move: 'Circle', A: 'A', B: 'B', hot: 'Quick bar', bFly: 'Fly', bBag: 'Bag', bBuild: 'Build', bMap: 'Map' }[picked]; $('sizeR').value = cfg[picked].s;
+  const W = phone.clientWidth, H = phone.clientHeight, sx = e.clientX - cfg[picked].x * W, sy = e.clientY - cfg[picked].y * H, k = picked;
+  const mvH = (ev) => { cfg[k].x = Math.max(0, Math.min(0.98, (ev.clientX - sx) / W)); cfg[k].y = Math.max(0, Math.min(0.98, (ev.clientY - sy) / H)); place(); };
+  const up = () => { removeEventListener('pointermove', mvH); removeEventListener('pointerup', up); save(); };
+  addEventListener('pointermove', mvH); addEventListener('pointerup', up);
+}, true);
+$('sizeR').oninput = () => { if (!picked) return; cfg[picked].s = +$('sizeR').value; place(); save(); };
+$('swap').onclick = () => { for (const k of EL) { const w = $(k).getBoundingClientRect().width / phone.clientWidth; cfg[k].x = Math.max(0, 1 - cfg[k].x - w); } place(); save(); };
+$('reset').onclick = () => { cfg = JSON.parse(JSON.stringify(DEF)); const all = store(); delete all[account]; localStorage.setItem('pad2-layouts', JSON.stringify(all)); place(); };
+
+accounts(); loadAccount($('acct').value); render();
+</script>
+</body>
+</html>

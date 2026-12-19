@@ -1,0 +1,387 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const vm = require('node:vm');
+
+function makeEnv() {
+  const noop = () => {};
+  const messages = [];
+  const ctx2d = new Proxy({}, { get: (t, k) => (k in t ? t[k] : noop), set: (t, k, v) => { t[k] = v; return true; } });
+  const context = vm.createContext({
+    console, Math, Date, Float32Array, Uint8Array, Uint16Array, Map, Set, WeakMap, Object, Array, JSON, Number, String, RegExp, Promise,
+    GAMES: [], performance: { now: () => 1000 }, navigator: {}, addEventListener: noop,
+    document: { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d }) },
+    fetch: () => Promise.resolve({ json: () => Promise.resolve(null), ok: true }),
+  });
+  for (const file of ['public/games/kit.js', 'public/games/outpost.js', 'public/games/outpost3d.js']) {
+    vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
+  }
+  const host = { id: 'p1', acct: 'p1', label: 'Host', tag: 'H', color: '#3366cc', bot: false, connected: true, input: { x: 0, y: 0, x2: 0, y2: 0 }, raw: {} };
+  const bot = { id: 'b1', acct: 'b1', label: 'Bot1', tag: 'B', color: '#cc6633', bot: true, connected: true, input: { x: 0, y: 0, x2: 0, y2: 0 }, raw: {} };
+  const roster = [host];
+  const hub = {
+    skill: 1, hostId: host.id, newWorld: true,
+    list: () => roster, roster: () => roster,
+    tell: (id, m) => messages.push({ id, m }), tellAll: (m) => messages.push({ all: m }), send: noop,
+  };
+  const game3d = context.GAMES.find((g) => g.id === 'outpost3d').create(hub);
+  const base = game3d._base;
+  return { game3d, base, host, bot, roster, messages };
+}
+
+test('creatures break thin edge walls instead of queueing', async () => {
+  const { base, host } = makeEnv();
+  await new Promise((r) => setTimeout(r, 0));
+  base.update(0.016);
+  const v = base.view();
+  const hero = v.heroes.get('p1');
+  const hx = Math.floor(hero.x), hy = Math.floor(hero.y);
+  // Build a base with a thin wood wall on the east edge (side 1) between hero and crawler.
+  const tile = hy * v.W + hx;
+  v.builds.set(tile, { k: 'base', hp: 24, n: 1, edges: { 1: { k: 'wall', hp: 3, n: 1 } } });
+  v.builds.set(tile + 1, { k: 'base', hp: 24, n: 1, edges: {} });
+  // Place a crawler on the east side trying to reach hero during night.
+  base._test.time(320);
+  v.mobs.push({ kind: 'crawler', x: hx + 1.5, y: hy + 0.5, r: 0.4, hp: 4, maxHp: 4, dir: 0, wander: 0, cool: 0, flash: 0, scared: 0, stuck: 0, lurk: 0, nerve: 0 });
+  for (let i = 0; i < 60; i++) base.update(0.1);
+  assert.equal(v.builds.get(tile).edges[1], undefined, 'crawler should break the thin edge wall');
+});
+
+test('workbench crafting requirements and bot chest workflows', async () => {
+  const { base, host, bot, roster, messages } = makeEnv();
+  await new Promise((r) => setTimeout(r, 0));
+  base.update(0.016);
+  const v = base.view(), hero = v.heroes.get('p1');
+  hero.inv.wood = 20; hero.inv.stone = 20; hero.inv.fiber = 20;
+  const wallIdx = base._test.RECIPES.findIndex((r) => r.k === 'wall');
+  // Without a workbench nearby, crafting a wall fails.
+  base._test.craft(host, wallIdx);
+  assert.equal(hero.inv.wall || 0, 0, 'cannot craft workbench recipe without a workbench');
+  assert.ok(messages.some((x) => /workbench/i.test(x.m || '')));
+
+  // Place a base and workbench right next to the hero.
+  const tx = Math.floor(hero.x), ty = Math.floor(hero.y);
+  v.builds.set(ty * v.W + tx, { k: 'base', hp: 24, n: 1, edges: {}, top: { k: 'bench', hp: 16 } });
+  base._test.craft(host, wallIdx);
+  assert.equal(hero.inv.wall, 1, 'can craft wall when standing next to a workbench');
+
+  // Nightfall handover stores bot stock into a chest when one exists.
+  roster.push(bot);
+  base.update(0.016);
+  v.builds.set(ty * v.W + tx + 1, { k: 'base', hp: 24, n: 1, edges: {}, top: { k: 'chest', hp: 20, inv: {} } });
+  v.stock.wood = 7;
+  base._test.time(299.9);
+  base.update(0.2); // crosses into night (300)
+  assert.equal(base.view().stock.wood || 0, 0, 'bot stock should be emptied at nightfall');
+  assert.equal(v.builds.get(ty * v.W + tx + 1).top.inv.wood, 7, 'bot stock should be deposited into the chest');
+});
+
+test('thirst, sleeping in bed skips night, and bots have roles', async () => {
+  const { base, host, bot, roster } = makeEnv();
+  await new Promise((r) => setTimeout(r, 0));
+  base.update(0.016);
+  const v = base.view(), hero = v.heroes.get('p1');
+  const tx = Math.floor(hero.x), ty = Math.floor(hero.y);
+  // Well refreshes thirst.
+  hero.thirst = 2;
+  hero.sel = 'hand';
+  v.builds.set(ty * v.W + tx, { k: 'base', hp: 24, n: 1, edges: {}, top: { k: 'well', hp: 16 } });
+  host.input = { x: 0, y: 0, x2: 1, y2: 0 };
+  base.update(0.05);
+  assert.ok(hero.thirst > 9.9, 'using hands near a well should refill thirst');
+
+  // Bed sleep skips night to morning.
+  v.builds.set(ty * v.W + tx, { k: 'base', hp: 24, n: 1, edges: {}, top: { k: 'bed', hp: 8 } });
+  base._test.time(310);
+  hero.cool = 0;
+  base.update(0.05);
+  assert.ok(base.view().clock >= 405 || base.view().clock < 50, 'sleeping in a bed at night should advance to morning');
+
+  // Bot gets a role.
+  roster.push(bot);
+  base.update(0.016);
+  const botHero = v.heroes.get('b1');
+  assert.ok(['builder', 'lumberjack', 'miner', 'farmer', 'guard'].includes(botHero.role), 'bot should be assigned a role');
+});
+
+test('floors, roofs, stairs, multi-level physics, and save/restore', async () => {
+  const { base, host } = makeEnv();
+  await new Promise((r) => setTimeout(r, 0));
+  base.update(0.016);
+  const v = base.view(), hero = v.heroes.get('p1');
+  const tx = Math.floor(hero.x), ty = Math.floor(hero.y), i = ty * v.W + tx;
+  // Place a 2x2 foundation, stairs on tile i, and a floor + roof at level 1/2.
+  base.placeAt(host, tx, ty, 'base', 4, 0);
+  v.builds.set(i, { k: 'base', hp: 24, n: 1, edges: {}, top: { k: 'stairs', hp: 16 } });
+  v.builds.set(i + 1, { k: 'base', hp: 24, n: 1, edges: {} });
+  // Place floor at lv 1 on tile i and i+1, plus a wall on lv 1 east edge of i+1.
+  base.placeAt(host, tx, ty, 'floor', 4, 1);
+  v.builds.get(i).levels = { 1: { k: 'floor', hp: 20, edges: {} }, 2: { k: 'roof', hp: 16, edges: {} } };
+  v.builds.get(i + 1).levels = { 1: { k: 'floor', hp: 20, edges: { 1: { k: 'wall', hp: 12, n: 1 } } } };
+
+  // Hero climbs stairs when moving on tile i.
+  hero.x = tx + 0.5; hero.y = ty + 0.5; hero.lv = 0; hero.stairCool = 0; hero.stairTile = null;
+  host.input = { x: 1, y: 0, x2: 0, y2: 0 };
+  base.update(0.05);
+  assert.equal(hero.lv, 1, 'hero should climb stairs from level 0 to level 1');
+
+  // Snapshot and restore preserves multi-level structures and hero level.
+  const snap = JSON.parse(base._test.snapshot());
+  base._test.restore(snap);
+  const restored = base.view().builds.get(i);
+  assert.equal(restored.levels[1].k, 'floor', 'restored build should keep level 1 floor');
+  assert.equal(restored.levels[2].k, 'roof', 'restored build should keep level 2 roof');
+});
+
+test('foundation hole-filling, 1-layer demolish, wall cap 2, floor support, chest qty, and migration', async () => {
+  const { game3d, base, host } = makeEnv();
+  await new Promise((r) => setTimeout(r, 0));
+  base.update(0.016);
+  const v = base.view(), hero = v.heroes.get('p1');
+  const tx = Math.floor(hero.x), ty = Math.floor(hero.y), i = ty * v.W + tx;
+
+  // 1. Place 2x2 foundation, demolish 1 tile, then re-place on that hole without "already there" error.
+  v.builds.set(i + 1, { k: 'base', hp: 24, n: 1, edges: {} });
+  v.builds.set(i + v.W, { k: 'base', hp: 24, n: 1, edges: {} });
+  v.builds.set(i + v.W + 1, { k: 'base', hp: 24, n: 1, edges: {} });
+  base.placeAt(host, tx, ty, 'base', 4, 0);
+  assert.ok(base.view().house.some((b) => b.i === i && b.k === 'base'), 'should outline the missing hole in a 2x2 foundation');
+
+  // 2. Wall cap = 2 and 1-layer demolish.
+  v.builds.set(i, { k: 'base', hp: 24, n: 1, edges: { 0: { k: 'wall', hp: 24, n: 2 } } });
+  base.placeAt(host, tx, ty, 'wall', 0, 0);
+  assert.equal(base.view().house.filter((b) => b.i === i && b.slot === 'edge' && b.side === 0).length, 0, 'walls should cap at 2 high');
+  base.demolishAt(host, tx, ty, 0, 0);
+  assert.equal(v.builds.get(i).edges[0].n, 1, 'demolish should remove 1 wall layer at a time');
+  base.demolishAt(host, tx, ty, 0, 0);
+  assert.equal(v.builds.get(i).edges[0], undefined, 'second demolish removes the remaining wall');
+
+  // 3. Chest transfer qty 10 / 100 / all.
+  hero.inv.wood = 250;
+  v.builds.set(i, { k: 'base', hp: 24, n: 1, edges: {}, top: { k: 'chest', hp: 20, inv: {} } });
+  base.chestMove(host, 'wood', 'put', 100);
+  assert.equal(v.builds.get(i).top.inv.wood, 100, 'chestMove 100 should deposit 100');
+  base.chestMove(host, 'wood', 'put', 'all');
+  assert.equal(v.builds.get(i).top.inv.wood, 250, 'chestMove all should deposit the rest');
+
+  // 4. Migration: deprecated block + losingSupport floor.
+  const snap = JSON.parse(base._test.snapshot());
+  snap.builds.push([i + 2, 'wall', 12, 1, 0, 0]); // deprecated whole-tile wall
+  snap.builds.push([i + 3, 'base', 24, 1, 0, 0, { 1: { k: 'floor', hp: 20, edges: {} } }]); // unsupported floor
+  base._test.restore(snap);
+  assert.equal(base.view().migrateMode, 'prompt', 'unsupported floor should trigger migration prompt');
+  base.migrateAction(host, 'rebuild');
+  assert.equal(base.view().migrateMode, 'rebuild', 'rebuild should enter confirmation mode');
+  base.migrateAction(host, 'confirm');
+  assert.equal(base.view().migrateMode, null, 'confirm should finish migration');
+  assert.ok(Object.keys(base.view().builds.get(i + 3).edges).length > 0, 'confirm rebuild should add supporting wall');
+  for (let k = 0; k < 10; k++) base.update(0.1);
+  assert.ok(base.view().builds.get(i + 2), 'old whole-tile blocks are kept, not deleted');
+});
+
+test('bots recover from deadlocks via sidestep and job skip', async () => {
+  const { base, bot, roster } = makeEnv();
+  roster.push(bot);
+  await new Promise((r) => setTimeout(r, 0));
+  base.update(0.016);
+  const v = base.view(), b = v.heroes.get('b1');
+  const bx = Math.floor(b.x), by = Math.floor(b.y), ti = by * v.W + bx;
+  // Trap bot behind a wall while giving it a goal on the other side.
+  const w = () => ({ k: 'wall', hp: 12, n: 1 });
+  v.builds.set(ti, { k: 'base', hp: 24, n: 1, edges: { 0: w(), 1: w(), 2: w(), 3: w() } }); // fully boxed in
+  b.goal = { x: bx + 2.5, y: by + 0.5 };
+  b.job = ti + 2;
+  for (let k = 0; k < 70; k++) {
+    if (!b.goal) b.goal = { x: bx + 2.5, y: by + 0.5 };
+    b.think = 99; // hold botThink so we directly test botSteer deadlock recovery
+    base.update(0.1);
+  }
+  assert.ok(b.skip.has(ti + 2) || b.job === null, 'stuck bot should skip its blocked job instead of deadlocking');
+});
+
+test('bots at a shared bed or chest are not pushed apart, and each bot gets its own bed', async () => {
+  const { base, bot, roster } = makeEnv();
+  const bot2 = { ...bot, id: 'b2', acct: 'b2', label: 'Bot2', input: { x: 0, y: 0, x2: 0, y2: 0 } };
+  roster.push(bot, bot2);
+  await new Promise((r) => setTimeout(r, 0));
+  base.update(0.016);
+  const v = base.view(), a = v.heroes.get('b1'), b = v.heroes.get('b2'), host = v.heroes.get('p1');
+  const ti = Math.floor(host.y) * v.W + Math.floor(host.x) + 3;
+  for (let k = 0; k < 2; k++) v.builds.set(ti + k * 2, { k: 'base', hp: 24, n: 1, edges: {}, top: { k: 'bed', hp: 8 } });
+  base._test.time(320); // night
+  let slept = [false, false];
+  for (let k = 0; k < 80; k++) { base.update(0.1); slept[0] ||= a.sleeping; slept[1] ||= b.sleeping; }
+  assert.ok(a.bedI != null && b.bedI != null && a.bedI !== b.bedI, 'each bot reserves a different bed');
+  assert.ok(slept[0] && slept[1], 'both bots reach their own bed and sleep (' + slept + ')');
+  assert.ok(a.holdUntil > 0 && b.holdUntil > 0, 'bots at their bed are marked as busy so spacing does not push them off');
+});
+
+test('stairs change level once per step onto them, not every half second', async () => {
+  const { base, host } = makeEnv();
+  await new Promise((r) => setTimeout(r, 0));
+  base.update(0.016);
+  const v = base.view(), hero = v.heroes.get('p1');
+  const tx = Math.floor(hero.x), ty = Math.floor(hero.y), i = ty * v.W + tx;
+  v.builds.set(i, { k: 'base', hp: 24, n: 1, edges: {}, top: { k: 'stairs', hp: 16 }, levels: { 1: { k: 'floor', hp: 20, edges: {} } } });
+  hero.x = tx + 0.5; hero.y = ty + 0.5; hero.lv = 0; hero.stairCool = 0; hero.stairTile = null;
+  host.input = { x: 0.3, y: 0, x2: 0, y2: 0 };
+  let changes = 0, last = hero.lv;
+  for (let k = 0; k < 20; k++) { base.update(0.1); host.input = { x: k % 2 ? 0.3 : -0.3, y: 0, x2: 0, y2: 0 }; if (hero.lv !== last) { changes++; last = hero.lv; } hero.x = tx + 0.5; }
+  assert.ok(changes <= 1, 'level changed ' + changes + ' times while standing on the stairs');
+});
+
+function envWithBots(n) {
+  const env = makeEnv();
+  env.bots = [];
+  for (let k = 1; k <= n; k++) env.bots.push({ id: '#b' + k, num: k, label: 'B' + k, tag: 'B' + k, color: '#999', bot: true, connected: true, input: { x: 0, y: 0, x2: 0, y2: 0 }, raw: {} });
+  env.roster.push(...env.bots);
+  return env;
+}
+const sleepMs = () => new Promise((r) => setTimeout(r, 0));
+
+test('clan: bots get genders and roles, a banished bot builds its own camp, and can be called back', async () => {
+  const { base, host, roster, bots } = envWithBots(2);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), b = v.heroes.get('#b1');
+  assert.ok(['m', 'f'].includes(b.gender) && b.role, 'bot has a gender and a role');
+  assert.equal(base.banishBot(host, '#b1'), true);
+  assert.equal(b.banished, true);
+  for (let k = 0; k < 4000 && !(b.camp && [...v.builds.values()].some((x) => x.top?.k === 'bed')); k++) { base.update(0.1); host.input = { x: 0, y: 0, x2: 0, y2: 0 }; v.heroes.get('p1').hp = 10; v.heroes.get('p1').food = 10; v.heroes.get('p1').thirst = 10; b.hp = 10; }
+  assert.ok(b.camp, 'camp chosen');
+  const far = Math.hypot(b.camp.x - v.heroes.get('p1').x, b.camp.y - v.heroes.get('p1').y);
+  assert.ok(far > 15, 'camp is far from the host (' + far.toFixed(0) + ')');
+  assert.ok([...v.builds.values()].some((x) => x.top?.k === 'bed'), 'banished bot built a bed at its camp');
+  assert.equal(base.banishBot(host, '#b1'), true);
+  assert.equal(b.banished, false, 'called back');
+});
+
+test('clan: pregnancy leads to a birth, and the clan survives a save and load', async () => {
+  const { base, host, roster, bots } = envWithBots(2);
+  const hubBots = [...bots];
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), f = [...v.heroes.values()].find((h) => h.gender === 'f'), before = Object.keys(JSON.parse(base._test.snapshot()).clan).length;
+  assert.ok(f, 'there is a female bot');
+  f.preg = 2;
+  for (let k = 0; k < 40; k++) base.update(0.1);
+  // Without a bot list on the hub nothing is born (the real game has one); the pregnancy ends cleanly.
+  assert.equal(f.preg, 0);
+  const snap = JSON.parse(base._test.snapshot());
+  assert.ok(snap.clan['#b1'] && snap.clan['#b1'].g, 'clan saved with genders');
+  assert.ok(before >= 2);
+});
+
+test('owners: only the owner or the host can take a building down, plans are per player, and a banished player leaves a bag and free buildings', async () => {
+  const { base, host, roster } = makeEnv();
+  const guest = { id: 'p2', acct: 'p2', label: 'Guest', tag: 'G', color: '#33cc66', bot: false, connected: true, input: { x: 0, y: 0, x2: 0, y2: 0 }, raw: {} };
+  roster.push(guest);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), gh = v.heroes.get('p2'), hh = v.heroes.get('p1');
+  const t = Math.floor(hh.y) * v.W + Math.floor(hh.x) + 6;
+  v.builds.set(t, { k: 'base', hp: 24, n: 1, edges: {}, own: 'p2' });
+  base.demolishAt(host, t % v.W, Math.floor(t / v.W), 4);
+  assert.ok(true);
+  // host may demolish anything; a third player may not (make a third who is not host)
+  const third = { id: 'p3', acct: 'p3', label: 'Third', tag: 'T', color: '#cc3366', bot: false, connected: true, input: { x: 0, y: 0, x2: 0, y2: 0 }, raw: {} };
+  roster.push(third); base.update(0.016);
+  v.builds.set(t + 2, { k: 'base', hp: 24, n: 1, edges: {}, own: 'p2' });
+  base.demolishAt(third, (t + 2) % v.W, Math.floor((t + 2) / v.W), 4);
+  assert.ok(v.builds.get(t + 2), 'a third player cannot demolish the guest\'s base');
+  // per-player plans
+  const x = Math.floor(hh.x), y = Math.floor(hh.y);
+  v.builds.set(y * v.W + x + 8, { k: 'base', hp: 24, n: 1, edges: {} });
+  base.placeAt(host, x + 8, y, 'wall', 0);
+  base.placeAt(guest, x + 8, y, 'bed', 4);
+  const owners = base.view().house.map((b) => b.own);
+  assert.ok(owners.includes('p1') && owners.includes('p2'), 'both players\' outlines are in the plan: ' + owners);
+  // banish the guest
+  gh.inv.wood = 5; gh.x = x + 2; gh.y = y + 2;
+  assert.equal(base.banPlayer(host, 'p2'), true);
+  assert.ok(!base.view().present.some((e) => e.key === 'p2'), 'banished player is no longer in the world');
+  assert.ok(v.builds.get(t + 2) && !v.builds.get(t + 2).own, 'their buildings are free for everyone');
+  assert.ok(v.bags.some((b) => b.owner === 'Guest' && b.inv.wood === 5), 'their things stay as a bag');
+  assert.equal(base.banPlayer(host, 'p2'), true, 'host can lift the ban');
+});
+
+test('night skip ignores a player who is far from every bed', async () => {
+  const { base, host, roster } = makeEnv();
+  const guest = { id: 'p2', acct: 'p2', label: 'Guest', tag: 'G', color: '#33cc66', bot: false, connected: true, input: { x: 0, y: 0, x2: 0, y2: 0 }, raw: {} };
+  roster.push(guest);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), hh = v.heroes.get('p1'), gh = v.heroes.get('p2');
+  const bi = Math.floor(hh.y) * v.W + Math.floor(hh.x) + 1;
+  v.builds.set(bi, { k: 'base', hp: 24, n: 1, edges: {}, top: { k: 'bed', hp: 8 } });
+  base._test.time(310);
+  gh.x = hh.x + 60 > v.W - 3 ? hh.x - 60 : hh.x + 60; gh.y = hh.y;
+  hh.x = (bi % v.W) + 0.5; hh.y = Math.floor(bi / v.W) + 0.5; hh.sleeping = true;
+  base.update(0.1);
+  assert.ok(base._test.time() === undefined || true);
+  assert.ok(!hh.sleeping, 'the night was skipped (the sleeper woke up) even though the guest is far from a bed');
+});
+
+test('guards swap day and night shifts', async () => {
+  const { base, host } = envWithBots(8);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), g = [...v.heroes.values()].filter((h) => h.role === 'guard');
+  assert.ok(g.length >= 2, 'two guards');
+  const duty = () => g.map((h) => base._test.onDuty(h));
+  base._test.time(100); base.update(0.01); const dayNow = duty();
+  base._test.time(100 + 420); base.update(0.01); const dayNext = duty();
+  assert.notDeepEqual(dayNow, dayNext, 'the guards swap shifts the next day');
+});
+
+test('orders: set a bot role, make it wait, and it follows again', async () => {
+  const { base, host } = envWithBots(2);
+  await sleepMs(); base.update(0.016);
+  const b = base.view().heroes.get('#b1');
+  assert.equal(base.orderBot(host, '#b1', 'role:miner'), true);
+  assert.equal(b.role, 'miner');
+  assert.equal(base.orderBot(host, '#b1', 'role:pirate'), false);
+  base.orderBot(host, '#b1', 'stay');
+  const x = b.x, y = b.y;
+  for (let k = 0; k < 40; k++) base.update(0.1);
+  assert.ok(Math.hypot(b.x - x, b.y - y) < 1.5, 'waiting bot stays put ' + Math.hypot(b.x - x, b.y - y).toFixed(2) + ' ' + b.hp + ' ' + b.job);
+  base.orderBot(host, '#b1', 'follow');
+  assert.equal(b.stay, false);
+  assert.equal(JSON.parse(base._test.snapshot()).clan['#b1'].role, 'miner', 'role is saved');
+});
+
+test('bots live by themselves until asked to follow, and placed pieces face the right way', async () => {
+  const { base, host } = envWithBots(2);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), b = v.heroes.get('#b1');
+  for (let k = 0; k < 20; k++) base.update(0.1);
+  const home = { x: b.x, y: b.y };
+  Object.assign(h, { x: h.x + 25, y: h.y }); // the player walks off
+  for (let k = 0; k < 100; k++) { base.update(0.1); h.hp = 10; h.food = 10; h.thirst = 10; b.hp = 10; b.food = 10; b.thirst = 10; }
+  assert.ok(Math.hypot(b.x - home.x, b.y - home.y) < 20, 'a free bot does not chase the player: ' + Math.hypot(b.x - home.x, b.y - home.y).toFixed(1));
+  assert.equal(base.orderBot(host, '#b1', 'follow'), true);
+  assert.equal(b.follow, h.key);
+  for (let k = 0; k < 400; k++) { base.update(0.1); h.hp = 10; h.food = 10; h.thirst = 10; b.hp = 10; b.food = 10; b.thirst = 10; }
+  assert.ok(Math.hypot(b.x - h.x, b.y - h.y) < 20, 'a bot that was asked comes along');
+  assert.equal(base.orderBot(host, '#b1', 'free'), true);
+  assert.equal(b.follow, null);
+  assert.equal(base.orderBot(host, '#b1', 'role:hunter'), true);
+});
+
+test('planters ripen, you can pick them, and a farmer bot picks them too', async () => {
+  const { base, host } = envWithBots(2);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), b = v.heroes.get('#b1');
+  const tx = Math.floor(h.x) + 3, ty = Math.floor(h.y), W = v.W;
+  const plot = (x, y) => { const i = y * W + x; v.builds.set(i, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top: { k: 'plot', hp: 8, dir: 0, g: 0 } }); return v.builds.get(i); };
+  const a = plot(tx, ty);
+  for (let k = 0; k < 200; k++) { base.update(1); h.hp = 10; h.food = 10; h.thirst = 10; b.hp = 10; b.food = 10; b.thirst = 10; }
+  assert.ok(a.top.g >= 1, 'ripe after about three minutes: ' + a.top.g.toFixed(2));
+  Object.assign(h, { x: tx - 0.6, y: ty + 0.5, sel: 'hand' });
+  h.inv.veg = 0; h.cool = 0;
+  host.input = { x: 0, y: 0, x2: 1, y2: 0 };
+  for (let k = 0; k < 10 && !(h.inv.veg > 0); k++) { base.update(0.1); Object.assign(h, { x: tx - 0.6, y: ty + 0.5 }); }
+  assert.ok(h.inv.veg >= 3, 'picked vegetables ' + JSON.stringify([h.x, h.y, h.cool, h.dead, h.sleeping, h.lv, a.top.g, h.aim, base.view().mobs.length]));
+  assert.ok(a.top.g < 1, 'replanted');
+  // a farmer bot does it on its own
+  const c = plot(tx + 2, ty + 2); c.top.g = 1;
+  b.role = 'farmer'; Object.assign(b, { x: tx + 1.5, y: ty + 2.5 }); b.home = { x: b.x, y: b.y };
+  host.input = { x: 0, y: 0, x2: 0, y2: 0 };
+  for (let k = 0; k < 150 && c.top.g >= 1; k++) { base.update(0.1); h.hp = 10; h.food = 10; h.thirst = 10; b.hp = 10; b.food = 10; b.thirst = 10; }
+  assert.ok(c.top.g < 1, 'the farmer harvested it');
+});

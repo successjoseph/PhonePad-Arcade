@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0d0f1c">
 <title>PhonePad</title>
+<script src="/icons.js"></script><script src="/menubar.js"></script>
 <style>
   :root { --c: #7cf0c5; --bg: #0d0f1c; --panel: #161a2e; --line: #2a3050; --text: #eef0ff; --muted: #9aa0c3; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
@@ -90,9 +91,6 @@
   .item.no { opacity: .45; }
   #bagClose { position: fixed; top: 10px; right: 12px; z-index: 6; height: 44px; padding: 0 16px; border-radius: 12px; border: none; background: var(--c); color: #0d0f1c; font: 700 16px system-ui; }
   .stuff { color: var(--muted); font-size: 14px; line-height: 1.8; }
-  .tb { position: absolute; z-index: 2; width: 66px; height: 66px; border-radius: 50%; border: 2px solid var(--line); background: var(--panel); color: var(--text); font: 700 24px system-ui; touch-action: none; }
-  #tUse { right: 22px; bottom: 18px; width: 94px; height: 94px; background: var(--c); border-color: var(--c); color: #0d0f1c; }
-  .tb.down, #tUse.down { filter: brightness(.75); transform: scale(.94); }
   #design { display: none; position: fixed; inset: 0; z-index: 8; background: var(--bg); padding: 8px; gap: 12px; align-items: center; justify-content: center; }
   #design.on { display: flex; }
   #board { display: grid; grid-template-columns: repeat(9, 1fr); grid-template-rows: repeat(9, minmax(0, 1fr)); gap: 2px; width: min(94vh, 56vw); aspect-ratio: 1; }
@@ -103,44 +101,60 @@
   #palette button { height: 40px; border-radius: 10px; border: 2px solid var(--line); background: var(--panel); color: var(--text); font-size: 20px; }
   #palette button.sel { border-color: var(--c); background: #2a3358; }
   @media (orientation: portrait) { #design { flex-direction: column; } #board { width: min(94vw, 55vh); } #dside { width: 94vw; } }
-  #nav { display: none; position: fixed; inset: 0; z-index: 8; background: var(--bg); flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 8px; }
-  #nav.on { display: flex; }
-  #navMsg { min-height: 18px; font-size: 13px; color: var(--muted); text-align: center; }
-  #blocks { display: flex; gap: 6px; width: min(96vw, 620px); }
-  #blocks button { flex: 1; min-width: 0; height: 50px; border-radius: 12px; border: 2px solid var(--line); background: var(--panel); color: var(--text); font-size: 19px; line-height: 1; touch-action: none; }
-  #blocks small, #sides small { display: block; font-size: 9px; margin-top: 2px; white-space: nowrap; overflow: hidden; }
-  #blocks button { height: clamp(40px, 13vh, 50px); font-size: 17px; }
-  #sides { display: flex; gap: 6px; width: min(96vw, 620px); align-items: stretch; }
-  #sides span { align-self: center; font-size: 12px; color: var(--muted); width: 30px; }
-  #sides button { flex: 1; min-width: 0; height: clamp(36px, 11vh, 44px); border-radius: 10px; border: 2px solid var(--line); background: var(--panel); color: var(--text); font-size: 16px; line-height: 1; touch-action: none; }
-  #sides button.sel { border-color: var(--c); background: #2a3a5c; }
-  #nav.bagmode #sides { display: none; }
-  #blocks button.sel { border-color: var(--c); background: #2a3a5c; }
-  .navmain { display: flex; align-items: center; justify-content: space-evenly; width: 100%; }
-  #nav .dpad { width: min(46vw, 62vh, 300px); }
-  .navside { display: flex; flex-direction: column; gap: 8px; width: min(36vw, 230px); }
-  .navside .bigbtn { flex: none; height: clamp(48px, 18vh, 90px); font-size: 19px; }
-  .navside .danger { background: #7a2436; border-color: #ff5d73; }
-  #nav.bagmode #blocks, #nav.bagmode [data-b="demolish"] { display: none; }
-  @media (orientation: portrait) { .navmain { flex-direction: column; gap: 14px; } #nav .dpad { width: min(70vw, 38vh); } .navside { width: 80vw; } }
-  #mapBtn { display: none; width: 44px; height: 44px; flex: none; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 22px; pointer-events: auto; }
-  #mapBtn.show { display: block; }
-  #mapView { display: none; position: fixed; inset: 0; z-index: 4; background: #12152a; touch-action: none; }
-  #mapView.on { display: block; }
-  #mapCanvas { width: 100%; height: 100%; display: block; touch-action: none; }
-  #zoomBtns { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
-  #zoomBtns button { width: 56px; height: 56px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 28px; touch-action: none; }
-  #mapHint { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: #fff; background: rgba(13,15,28,.7); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
-  #bagbar { display: none; gap: 10px; width: min(96vw, 620px); }
-  #bagbar .bigbtn { flex: 1; height: 50px; font-size: 17px; }
-  #nav.bagmode #bagbar { display: flex; }
-  #nav [data-b="pin"] { display: none; }
-  #nav.bagmode [data-b="pin"] { display: block; }
+  #lvPill { font-size: 13px; font-weight: 700; color: var(--text); padding: 0 8px; }
+  #migBox { display: none; position: fixed; inset: 0; z-index: 12; background: rgba(13,15,28,.95); flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; text-align: center; }
+  #migBox.on { display: flex; }
+  #migRow { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  #migRow button { min-width: 120px; height: 50px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 15px; font-weight: 700; }
+  #migRow button.primary { background: var(--c); color: #0b0e1c; border-color: transparent; }
+  #migRow button.danger { background: #7a2436; border-color: #ff5d73; }
+  /* The joypad: two circles, three buttons, no words. */
+  body.tpp #msg { position: fixed; bottom: 4px; left: 50%; transform: translateX(-50%); z-index: 6; pointer-events: none; font-size: 12px; text-shadow: 0 0 4px #000; }
+  body.tpp #status:empty { display: none; }
+  #jSwipe { position: absolute; inset: 0; z-index: 1; touch-action: none; }
+  .ring { position: absolute; border-radius: 50%; border: 2px solid var(--line); background: var(--panel); touch-action: none; z-index: 2; }
+  .ring .knob { position: absolute; width: 38%; height: 38%; left: 31%; top: 31%; margin: 0; box-shadow: none; border-radius: 50%; background: var(--c); opacity: .85; pointer-events: none; }
+  .ring .arrows { position: absolute; inset: 0; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  .arrows i { position: absolute; width: 0; height: 0; border: 12px solid transparent; }
+  .arrows .u { left: calc(50% - 12px); top: 8%; border-bottom: 20px solid #5d6aa8; border-top: 0; }
+  .arrows .d { left: calc(50% - 12px); bottom: 8%; border-top: 20px solid #5d6aa8; border-bottom: 0; }
+  .arrows .l { top: calc(50% - 12px); left: 8%; border-right: 20px solid #5d6aa8; border-left: 0; }
+  .arrows .r { top: calc(50% - 12px); right: 8%; border-left: 20px solid #5d6aa8; border-right: 0; }
+  .arrows i.hit.u { border-bottom-color: var(--c); } .arrows i.hit.d { border-top-color: var(--c); } .arrows i.hit.l { border-right-color: var(--c); } .arrows i.hit.r { border-left-color: var(--c); }
+  #jMove.menu .knob { opacity: 0; } #jMove.menu .arrows { opacity: 1; }
+  .jb { position: absolute; z-index: 2; border-radius: 50%; border: 2px solid var(--line); background: var(--panel); color: var(--text); font: 700 18px system-ui; display: flex; align-items: center; justify-content: center; padding: 0; touch-action: none; }
+  .jb span { display: inline-block; white-space: nowrap; }
+  .jb.down { filter: brightness(.75); transform: scale(.94); }
+  #jA { background: var(--c); border-color: var(--c); color: #0d0f1c; }
+  #jM { border-radius: 999px; font-size: 18px; }
+  #jZone { position: absolute; left: 0; top: 0; width: 46%; height: 100%; z-index: 1; touch-action: none; }
+  #vTpp:not(.play) #jZone { display: none; }
+  #jFloat { display: none; pointer-events: none; z-index: 3; }
+  #vTpp.play #jMove { visibility: hidden; }
+  #jBar { position: absolute; z-index: 2; display: flex; align-items: center; --slot: 40px; touch-action: none; }
+  #jBar .mrow { display: flex; gap: 4px; align-items: center; } body.menuoff #jBar { display: none; }
+  .mbar { display: flex; gap: 4px; justify-content: center; }
+  #jBar .up { position: absolute; left: 50%; transform: translateX(-50%); bottom: 100%; padding-bottom: 5px; display: flex; flex-direction: column-reverse; gap: 5px; }
+  .slot { position: relative; width: var(--slot); height: var(--slot); border-radius: 10px; border: 2px solid var(--line); background: var(--panel); display: flex; align-items: center; justify-content: center; touch-action: none; }
+  .slot img { width: 82%; height: 82%; }
+  .slot.sel { border-color: var(--c); background: #23305a; } .slot.has:not(.open):not(.sel) { border-color: #5d6aa8; } .slot.open { border-color: #ffd166; background: #3a3320; }
+  .slot.kids::after { content: "▴"; position: absolute; top: -1px; right: 3px; font-size: 11px; color: #ffd166; line-height: 1; }
+  .jn { width: var(--slot); height: var(--slot); border-radius: 50%; border: 2px solid var(--line); background: var(--panel); color: var(--text); font-size: 12px; padding: 0; touch-action: none; }
+  .rbtn { font-size: 24px; } .rbtn.on { border-color: #7cf0c5; }
+  #bFly.rm { background: #b3202f; border-color: #ff5d73; color: #fff; } #bFly.rm.arm { background: #ff2d44; animation: pulse .5s infinite alternate; } @keyframes pulse { to { transform: scale(1.12); } }
+  #jB.dim { opacity: .35; }
+  #jGear { display: none; position: fixed; top: 8px; right: 8px; z-index: 7; width: 42px; height: 42px; border-radius: 50%; border: 2px solid var(--line); background: var(--panel); color: var(--text); font-size: 22px; line-height: 1; padding: 0; touch-action: none; }
+  body.tpp #jGear { display: block; }
+  #jGear.on { border-color: #ffd166; color: #ffd166; }
+  .editing [data-el] { outline: 2px dashed #fff8; outline-offset: 3px; }
+  .editing [data-el].picked { outline: 2px solid #ffd166; }
+  #jEdit { display: none; position: absolute; z-index: 5; left: 50%; bottom: 8px; transform: translateX(-50%); gap: 8px; align-items: center; background: #000a; padding: 6px 10px; border-radius: 12px; }
+  .editing #jEdit { display: flex; }
+  #jEdit button { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: 600 14px system-ui; }
 </style>
 </head>
 <body>
 <div id="top">
-  <button id="mapBtn" aria-label="Open or close the map">🗺️</button>
   <button id="back" aria-label="Back to the menu">←</button>
   <div id="badge">…</div>
   <div id="msg"></div>
@@ -201,45 +215,22 @@
 </div>
 
 <div class="view" id="vTpp">
-  <div class="zone" id="tppMove" style="left:0;right:55%"><div class="label">Move</div></div>
-  <div class="zone" id="tppLook" style="left:45%;right:0"><div class="label" style="bottom:auto;top:70px">Drag to look</div></div>
-  <button class="tb" id="tUse">USE</button>
-  <button class="tb" data-b="design" style="right:210px;bottom:18px">📐</button>
-  <button class="tb" data-b="fly" style="right:210px;bottom:96px">🕊️</button>
-  <button class="tb" data-b="bag" style="right:130px;bottom:18px">🎒</button>
-  <button class="tb" data-b="hprev" style="right:130px;bottom:96px">◀</button>
-  <button class="tb" data-b="hnext" style="right:40px;bottom:130px">▶</button>
+  <div class="ring" id="jMove" data-el="move"><div class="arrows"><i class="u"></i><i class="d"></i><i class="l"></i><i class="r"></i></div><div class="knob"></div></div>
+  <div id="jSwipe"></div>
+  <div id="jZone"></div>
+  <div class="ring" id="jFloat"><div class="knob"></div></div>
+  <button id="jGear" aria-label="Controls settings">⚙</button>
+  <div id="jBar" data-el="hot"><div class="up" id="jBarUp"></div><div class="mrow"><button class="jn" id="jPrev">◀</button><div id="jBarRow"></div><button class="jn" id="jNext">▶</button></div></div>
+  <button class="jb" id="jB" data-el="B"><span></span></button>
+  <button class="jb" id="jA" data-el="A"><span>USE</span></button>
+  <button class="jb rbtn" id="bFly" data-el="bFly"></button><button class="jb rbtn" id="bBag" data-el="bBag"></button><button class="jb rbtn" id="bBuild" data-el="bBuild"></button><button class="jb rbtn" id="bMap" data-el="bMap"></button>
+  <div id="jEdit"><input type="range" id="jSize" min="8" max="70"><button id="jSwap">⇄</button><button id="jReset">Reset</button><button id="jDone">Done</button></div>
 </div>
 
-<div id="mapView">
-  <canvas id="mapCanvas"></canvas>
-  <div id="zoomBtns"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button></div>
-  <div id="mapHint">Drag to move · pinch to zoom</div>
-</div>
-
-<div id="nav">
-  <div id="navMsg"></div>
-  <div id="blocks">
-    <button data-b="k0">🟫<small>Base</small></button><button data-b="k1">⬜<small>Stone base</small></button><button data-b="k2">🪵<small>Wall</small></button><button data-b="k3">🧱<small>Stone wall</small></button>
-    <button data-b="k4">🚪<small>Door</small></button><button data-b="k5">🛏️<small>Bed</small></button><button data-b="k6">🔥<small>Fire</small></button><button data-b="k7">📦<small>Chest</small></button>
-  </div>
-  <div id="sides"><span>Side</span>
-    <button data-b="sd0">⬆<small>Front</small></button><button data-b="sd1">➡<small>Right</small></button><button data-b="sd2">⬇<small>Back</small></button><button data-b="sd3">⬅<small>Left</small></button><button data-b="sd4">⏺<small>Middle</small></button>
-  </div>
-  <div id="bagbar"><button class="bigbtn" data-b="tabprev">◀ TAB</button><button class="bigbtn" data-b="tabnext">TAB ▶</button></div>
-  <div class="navmain">
-    <div class="dpad">
-      <span></span><button data-b="up" data-repeat>▲</button><span></span>
-      <button data-b="left" data-repeat>◀</button><span></span><button data-b="right" data-repeat>▶</button>
-      <span></span><button data-b="down" data-repeat>▼</button><span></span>
-    </div>
-    <div class="navside">
-      <button class="bigbtn primary" data-b="enter" id="enterBtn">PLACE</button>
-      <button class="bigbtn danger" data-b="demolish">DEMOLISH</button>
-      <button class="bigbtn" data-b="pin">★ PIN</button>
-      <button class="bigbtn" data-b="exit">EXIT</button>
-    </div>
-  </div>
+<div id="migBox">
+  <div class="big" id="migTitle">Unsupported Structures</div>
+  <div class="muted" id="migSub">Some upper-floor pieces need wall support under the new rules.</div>
+  <div id="migRow"></div>
 </div>
 
 <div class="view" id="vNext"><div class="center">
@@ -267,13 +258,14 @@
       if (m.t === 'you') {
         num = m.num; document.documentElement.style.setProperty('--c', m.color);
         document.querySelector('meta[name=theme-color]').content = m.color; badge();
-      } else if (m.t === 'msg') { $('msg').textContent = m.text; $('navMsg').textContent = m.text; }
+      } else if (m.t === 'msg') { $('msg').textContent = m.text; }
       else if (m.t === 'layout') { if (signedIn) setLayout(m); }
       else if (m.t === 'auth') onAuth(m);
       else if (m.t === 'kit') showKit(m);
       else if (m.t === 'buzz') navigator.vibrate?.(m.ms);
       else if (m.t === 'mode') showNav(m);
-      else if (m.t === 'island') { island = m; drawIsland(); }
+      else if (m.t === 'ctx') applyCtx(m);
+      else if (m.t === 'padcfg') { cfg = mergeCfg(m.cfg); place(); }
     };
     ws.onclose = () => { $('status').textContent = 'Reconnecting…'; setTimeout(connect, 1000); };
   }
@@ -289,8 +281,9 @@
     for (const v of new Set(Object.values(views))) $(v).classList.toggle('on', v === on);
     $('vTwin').classList.toggle('survive', k === 'survive');
     if (k !== 'survive') $('bag').classList.remove('on');
-    $('mapBtn').classList.toggle('show', k === 'tpp');
-    if (k !== 'tpp') { $('nav').classList.remove('on'); $('mapView').classList.remove('on'); }
+    document.body.classList.toggle('tpp', k === 'tpp');
+    if (k !== 'tpp') endEdit();
+    if (k === 'tpp') place();
   }
   function setLayout(l) {
     showView(views[l.kind] && l.kind !== 'auth' ? l.kind : 'wait');
@@ -432,93 +425,156 @@
   const one = makeStick($('stickZone')), left = makeStick($('twinL')), right = makeStick($('twinR'));
   const sticks = [one, left, right];
 
-  // 3D controls: left stick moves, dragging the right side turns the camera, USE is held down.
-  const move3 = makeStick($('tppMove')); sticks.push(move3);
-  let yaw = 0, pitch = 0, look = null;
-  const lz = $('tppLook');
-  lz.addEventListener('pointerdown', (e) => { goFull(); if (look) return; look = { id: e.pointerId, x: e.clientX, y: e.clientY }; lz.setPointerCapture(e.pointerId); });
-  lz.addEventListener('pointermove', (e) => {
-    if (!look || e.pointerId !== look.id) return;
-    yaw += (e.clientX - look.x) * 0.009; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-    pitch = Math.max(-1, Math.min(1, pitch + (e.clientY - look.y) * 0.007));
-    look.x = e.clientX; look.y = e.clientY;
-  });
-  const lookEnd = (e) => { if (look && e.pointerId === look.id) look = null; };
-  lz.addEventListener('pointerup', lookEnd); lz.addEventListener('pointercancel', lookEnd);
-  const useBtn = $('tUse');
-  useBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); goFull(); useBtn.setPointerCapture(e.pointerId); useBtn.classList.add('down'); send({ t: 'btn', b: 'usedown' }); });
-  const useUp = () => { useBtn.classList.remove('down'); send({ t: 'btn', b: 'useup' }); };
-  useBtn.addEventListener('pointerup', useUp); useBtn.addEventListener('pointercancel', useUp);
+  // ---- The joypad (3D): two circles and three buttons. The laptop shows the bag, the build map, the wheel and the orders. ----
+  const jMove = $('jMove'), jA = $('jA'), jB = $('jB');
+  const J = { mode: null, primary: 'USE', secondary: null, aLabel: '', held: false, menuOpen: false };
+  const inMenu = () => J.mode && J.mode !== 'design'; // while building you still move and look freely
+  const move3 = { x: 0, y: 0, reset() { this.x = this.y = 0; jMove.querySelector('.knob').style.transform = ''; $('jFloat').querySelector('.knob').style.transform = ''; $('jFloat').style.display = 'none'; } }; sticks.push(move3);
+  let yaw = 0, pitch = 0;
+  const ringVec = (el, e) => { const r = el.getBoundingClientRect(), R = r.width / 2; let dx = (e.clientX - r.left - R) / R, dy = (e.clientY - r.top - R) / R; const m = Math.hypot(dx, dy); if (m > 0.62) { dx *= 0.62 / m; dy *= 0.62 / m; } return [dx / 0.62, dy / 0.62, R]; };
+  const knobTo = (el, x, y, R) => { el.querySelector('.knob').style.transform = 'translate(' + x * R * 0.62 + 'px,' + y * R * 0.62 + 'px)'; };
 
-  // The bag and the build map are driven from here; the laptop only shows them.
-  const blockButtons = [...document.querySelectorAll('#blocks [data-b]')], sideButtons = [...document.querySelectorAll('#sides [data-b]')];
-  const pickBlock = (i) => blockButtons.forEach((b, k) => b.classList.toggle('sel', k === i));
-  const pickSide = (i) => sideButtons.forEach((b, k) => b.classList.toggle('sel', k === i));
-  blockButtons.forEach((b, i) => b.addEventListener('pointerdown', () => pickBlock(i)));
-  sideButtons.forEach((b, i) => b.addEventListener('pointerdown', () => pickSide(i)));
+  // Left circle: a stick while you play, four points in every menu.
+  const mv = { pid: null, dir: null, rep: null };
+  function mvEnd() { mv.pid = null; clearInterval(mv.rep); mv.dir = null; move3.reset(); jMove.querySelectorAll('.arrows i').forEach((i) => i.classList.remove('hit')); }
+  function mvDo(e) {
+    const [x, y, R] = ringVec(jMove, e);
+    if (!inMenu()) { knobTo(jMove, x, y, R); move3.x = Math.round(x * 1000) / 1000; move3.y = Math.round(y * 1000) / 1000; return; }
+    const d = Math.hypot(x, y) < 0.35 ? null : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
+    if (d === mv.dir) return;
+    mv.dir = d; clearInterval(mv.rep);
+    jMove.querySelectorAll('.arrows i').forEach((i) => i.classList.toggle('hit', i.className.startsWith(d ? d[0] : '-') && d !== null));
+    if (d) { send({ t: 'btn', b: d }); mv.rep = setInterval(() => send({ t: 'btn', b: d }), 230); }
+  }
+  jMove.addEventListener('pointerdown', (e) => { if (editing) return; e.preventDefault(); goFull(); if (mv.pid !== null) return; mv.pid = e.pointerId; jMove.setPointerCapture(e.pointerId); mvDo(e); });
+  jMove.addEventListener('pointermove', (e) => { if (e.pointerId === mv.pid) mvDo(e); });
+  jMove.addEventListener('pointerup', (e) => { if (e.pointerId === mv.pid) mvEnd(); }); jMove.addEventListener('pointercancel', (e) => { if (e.pointerId === mv.pid) mvEnd(); });
+
+  // In play the stick appears under your left thumb wherever you touch; the fixed ring is only for menus and for arranging the pad.
+  const jZone = $('jZone'), jFloat = $('jFloat');
+  const fDo = (e) => { const [x, y, R] = ringVec(jFloat, e); knobTo(jFloat, x, y, R); move3.x = Math.round(x * 1000) / 1000; move3.y = Math.round(y * 1000) / 1000; };
+  jZone.addEventListener('pointerdown', (e) => {
+    if (editing || inMenu() || mv.pid !== null) return; e.preventDefault(); goFull();
+    mv.pid = e.pointerId; const size = jMove.offsetWidth;
+    Object.assign(jFloat.style, { display: 'block', width: size + 'px', height: size + 'px', left: e.clientX - size / 2 + 'px', top: e.clientY - size / 2 + 'px' });
+    jZone.setPointerCapture(e.pointerId); fDo(e);
+  });
+  jZone.addEventListener('pointermove', (e) => { if (e.pointerId === mv.pid) fDo(e); });
+  jZone.addEventListener('pointerup', (e) => { if (e.pointerId === mv.pid) mvEnd(); }); jZone.addEventListener('pointercancel', (e) => { if (e.pointerId === mv.pid) mvEnd(); });
+
+  // Swipe anywhere on the screen to look around (nothing is drawn). A quick double tap changes what you hold.
+  const sw = { pid: null, x: 0, y: 0, t: 0, moved: false, lastTap: 0 }, jSwipe = $('jSwipe');
+  jSwipe.addEventListener('pointerdown', (e) => { if (editing || inMenu()) return; e.preventDefault(); goFull(); if (sw.pid !== null) return; sw.pid = e.pointerId; sw.x = e.clientX; sw.y = e.clientY; sw.t = performance.now(); sw.moved = false; jSwipe.setPointerCapture(e.pointerId); });
+  jSwipe.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== sw.pid || inMenu()) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y; sw.x = e.clientX; sw.y = e.clientY;
+    if (Math.abs(dx) + Math.abs(dy) > 1) sw.moved = true;
+    yaw += dx * 0.009; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    pitch = Math.max(-1, Math.min(1, pitch + dy * 0.007));
+  });
+  const swEnd = (e) => {
+    if (e.pointerId !== sw.pid) return; sw.pid = null;
+    const now = performance.now();
+    if (!sw.moved && now - sw.t < 250 && !inMenu()) { if (now - sw.lastTap < 350) { send({ t: 'btn', b: 'hnext' }); sw.lastTap = 0; } else sw.lastTap = now; }
+  };
+  jSwipe.addEventListener('pointerup', swEnd); jSwipe.addEventListener('pointercancel', swEnd);
+
+  // Buttons: A does, B backs out or flies, the pill opens the wheel (hold it to rearrange the pad).
+  const press = (el, down, up) => {
+    el.addEventListener('pointerdown', (e) => { if (editing) return; e.preventDefault(); goFull(); el.setPointerCapture(e.pointerId); el.classList.add('down'); down(e); });
+    const end = () => { if (!el.classList.contains('down')) return; el.classList.remove('down'); up && up(); };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  };
+  press(jA, () => { if (J.mode) send({ t: 'btn', b: 'enter' }); else { J.held = true; send({ t: 'btn', b: 'usedown' }); } }, () => { if (J.held) { J.held = false; send({ t: 'btn', b: 'useup' }); } });
+  press(jB, () => { const b = J.mode ? 'exit' : J.menuOpen ? 'mback' : J.secondary?.id; if (b) send({ t: 'btn', b }); });
+  // Round buttons: fly, bag, build, map. They work from anywhere, even inside another menu.
+  let rmArmed = null;
+  const armRm = (on) => { clearTimeout(rmArmed); rmArmed = on ? setTimeout(() => armRm(false), 2500) : null; $('bFly').classList.toggle('arm', !!on); };
+  for (const [id, icon, b] of [['bFly', '🕊️', 'fly'], ['bBag', '🎒', 'bag'], ['bBuild', '🏠', 'design'], ['bMap', '🗺️', 'map']]) {
+    $(id).textContent = icon;
+    press($(id), () => {
+      if (id === 'bFly' && J.mode === 'design') { if (rmArmed) { armRm(false); send({ t: 'btn', b: 'demolish' }); } else armRm(true); } // red remove asks twice
+      else send({ t: 'btn', b });
+    });
+  }
+  const stepBar = (d) => { if (J.mode === 'bag') send({ t: 'btn', b: d > 0 ? 'tabnext' : 'tabprev' }); else if (!J.mode || J.mode === 'design') send({ t: 'btn', b: d > 0 ? 'hnext' : 'hprev' }); };
+  press($('jPrev'), () => stepBar(-1)); press($('jNext'), () => stepBar(1));
+  // The menu bar: the game owns what is open; a tap is sent and the answer redraws it.
+  const bar = MenuBar({ items: [], cur: null, remote: true, onTap: (id) => send({ t: 'btn', b: 'm:' + id }), onBack: () => send({ t: 'btn', b: 'mback' }) });
+  bar.attach({ row: $('jBarRow'), up: $('jBarUp'), cls: 'slot', live: true });
+
+  // What each button says follows what it will do right now.
+  function fit(btn) {
+    const sp = btn.querySelector('span'); if (!sp) return;
+    let size = 22; sp.style.fontSize = size + 'px';
+    const max = btn.clientWidth * 0.8;
+    while (size > 8 && sp.offsetWidth > max) { size--; sp.style.fontSize = size + 'px'; }
+  }
+  function labels() {
+    jA.querySelector('span').textContent = J.mode ? (J.aLabel || 'OK') : J.primary;
+    jB.querySelector('span').textContent = J.mode || J.menuOpen ? 'BACK' : (J.secondary?.label || ''); jB.classList.toggle('dim', !J.mode && !J.menuOpen && !J.secondary);
+    $('vTpp').classList.toggle('play', !inMenu() && !editing); armRm(false); $('bFly').classList.toggle('rm', J.mode === 'design'); $('bFly').firstChild.textContent = J.mode === 'design' ? '✖' : '🕊️';
+    jMove.classList.toggle('menu', !!inMenu());
+    fit(jA); fit(jB);
+  }
+  function applyCtx(m) {
+    const mb = $('migBox');
+    if (m.migrate) {
+      mb.classList.add('on');
+      $('migTitle').textContent = m.migrate === 'rebuild' ? 'Rebuild Highlighted Items?' : 'Unsupported Structures';
+      $('migSub').textContent = m.migrate === 'rebuild' ? 'All highlighted items will be changed.' : `${m.count} upper-floor piece${m.count > 1 ? 's' : ''} lost support under the new rules.`;
+      $('migRow').innerHTML = m.migrate === 'rebuild'
+        ? '<button class="primary" data-mig="migconfirm">Final Rebuild</button><button data-mig="migback">Go Back</button>'
+        : '<button class="primary" data-mig="migrebuild">Rebuild</button><button class="danger" data-mig="migdemolish">Demolish</button><button data-mig="migskip">Skip for now</button>';
+      [...$('migRow').querySelectorAll('[data-mig]')].forEach((btn) => btn.addEventListener('pointerdown', () => send({ t: 'btn', b: btn.dataset.mig })));
+      return;
+    }
+    mb.classList.remove('on');
+    if (m.menu) { bar.sync(m.menu.tree, m.menu.cur, m.menu.open); J.menuOpen = m.menu.open.length > 0; }
+    if (m.mode === 'play') { J.primary = m.primary?.label || 'USE'; J.secondary = m.secondary || null; }
+    else J.aLabel = m.primary?.label || 'OK';
+    labels();
+  }
   function showNav(m) {
     for (const s of sticks) s.reset();
-    $('nav').classList.toggle('on', m.menu === 'bag' || m.menu === 'design');
-    $('mapView').classList.toggle('on', m.menu === 'map');
-    if (m.menu === 'map') { look3 = { ...m.view }; fingers.clear(); drawIsland(); }
-    $('nav').classList.toggle('bagmode', m.menu === 'bag');
-    $('enterBtn').textContent = m.menu === 'bag' ? 'ENTER' : 'PLACE';
-    $('navMsg').textContent = m.menu === 'bag' ? 'Your bag is on the laptop' : 'Pick a piece and a side, then press PLACE';
-    pickBlock(m.brush || 0); pickSide(m.side ?? 4);
+    mvEnd(); J.mode = m.menu || null; J.held = false; J.menuOpen = false; document.body.classList.toggle('menuoff', !!J.mode && J.mode !== 'design'); labels();
   }
-  // ---- The big map: drag to move, pinch or + / − to zoom. The laptop follows. ----
-  let island = null, look3 = { x: 64, y: 64, z: 40 }, viewDue = false;
-  const fingers = new Map(), mc = $('mapCanvas');
-  $('mapBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); goFull(); send({ t: 'btn', b: 'map' }); });
-  function moveMap(dx, dy, zoom) {
-    const per = mc.clientWidth / look3.z, w = island ? island.w : 128, h = island ? island.h : 128;
-    look3.x = Math.max(0, Math.min(w, look3.x - dx / per));
-    look3.y = Math.max(0, Math.min(h, look3.y - dy / per));
-    look3.z = Math.max(10, Math.min(130, look3.z * zoom));
-    drawIsland();
-    if (!viewDue) { viewDue = true; setTimeout(() => { viewDue = false; send({ t: 'view', ...look3 }); }, 40); }
-  }
-  const spread = () => { const [a, b] = [...fingers.values()]; return b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
-  mc.addEventListener('pointerdown', (e) => { e.preventDefault(); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { mc.setPointerCapture(e.pointerId); } catch {} });
-  mc.addEventListener('pointermove', (e) => {
-    const f = fingers.get(e.pointerId);
-    if (!f) return;
-    const before = spread(), dx = e.clientX - f.x, dy = e.clientY - f.y, n = fingers.size;
-    f.x = e.clientX; f.y = e.clientY;
-    const after = spread();
-    moveMap(dx / n, dy / n, before && after ? before / after : 1);
-  });
-  const lift = (e) => fingers.delete(e.pointerId);
-  mc.addEventListener('pointerup', lift); mc.addEventListener('pointercancel', lift);
-  $('zoomIn').addEventListener('pointerdown', (e) => { e.preventDefault(); moveMap(0, 0, 0.75); });
-  $('zoomOut').addEventListener('pointerdown', (e) => { e.preventDefault(); moveMap(0, 0, 1.33); });
-  function drawIsland() {
-    if (!island || !$('mapView').classList.contains('on')) return;
-    const d = window.devicePixelRatio || 1, W = mc.clientWidth, H = mc.clientHeight;
-    if (mc.width !== Math.round(W * d)) mc.width = Math.round(W * d);
-    if (mc.height !== Math.round(H * d)) mc.height = Math.round(H * d);
-    const g = mc.getContext('2d'), cell = W / look3.z, x0 = look3.x - W / cell / 2, y0 = look3.y - H / cell / 2;
-    g.setTransform(d, 0, 0, d, 0, 0);
-    g.fillStyle = '#12152a'; g.fillRect(0, 0, W, H);
-    const ground = ['#1b3a6b', '#8f8058', '#3f6b36', '#2f562b', '#5d5d55'];
-    const on = [null, '#163c1b', '#c3c7d2', '#e8a33d', '#a78bff', '#8a5a30', '#b9bdca', '#e0a458', '#e04858', '#ff9f1c', null, '#a07a4a', '#9aa0b0'];
-    for (let y = Math.max(0, Math.floor(y0)); y < Math.min(island.h, y0 + H / cell); y++)
-      for (let x = Math.max(0, Math.floor(x0)); x < Math.min(island.w, x0 + W / cell); x++) {
-        const c = island.cells.charCodeAt(y * island.w + x) - 40, t = c >> 4, o = c & 15, X = (x - x0) * cell, Y = (y - y0) * cell;
-        g.fillStyle = ground[t]; g.fillRect(X, Y, cell + 0.5, cell + 0.5);
-        if ((o >= 5 && o <= 9) || o === 11 || o === 12) { g.fillStyle = on[o]; g.fillRect(X + 0.5, Y + 0.5, cell - 1, cell - 1); }
-        else if (o >= 1 && o <= 4) { g.fillStyle = on[o]; g.fillRect(X + cell * 0.22, Y + cell * 0.22, cell * 0.56, cell * 0.56); }
-        else if (o === 10) { g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(X + 1, Y + 1, cell - 2, cell - 2); }
-      }
-    for (const [x, y, aim, color, me] of island.people) {
-      g.save(); g.translate((x - x0) * cell, (y - y0) * cell);
-      const r = Math.max(7, cell * 0.6);
-      g.fillStyle = color; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath();
-      if (me) { g.rotate(aim); g.moveTo(r, 0); g.lineTo(-r * 0.7, r * 0.75); g.lineTo(-r * 0.7, -r * 0.75); g.closePath(); }
-      else g.arc(0, 0, r * 0.55, 0, Math.PI * 2);
-      g.fill(); g.stroke(); g.restore();
+
+  // ---- Where the controls sit: each account keeps its own layout (the server stores it) ----
+  const DEF = { move: { x: 0.03, y: 0.3, s: 0.5 }, A: { x: 0.87, y: 0.52, s: 0.22 }, B: { x: 0.75, y: 0.6, s: 0.18 }, hot: { x: 0.17, y: 0.84, s: 0.11 }, bBuild: { x: 0.09, y: 0.81, s: 0.15 }, bFly: { x: 0.8, y: 0.8, s: 0.15 }, bBag: { x: 0.89, y: 0.8, s: 0.15 }, bMap: { x: 0.02, y: 0.17, s: 0.13 } };
+  const EL = { move: jMove, A: jA, B: jB, hot: $('jBar'), bFly: $('bFly'), bBag: $('bBag'), bBuild: $('bBuild'), bMap: $('bMap') };
+  let cfg = JSON.parse(JSON.stringify(DEF)), editing = false, picked = null;
+  const mergeCfg = (c) => { const out = JSON.parse(JSON.stringify(DEF)); if (c) for (const k of Object.keys(out)) if (c[k]) Object.assign(out[k], c[k]); return out; };
+  function place() {
+    const W = innerWidth, H = innerHeight;
+    for (const [k, el] of Object.entries(EL)) {
+      const c = cfg[k], sz = c.s * H;
+      if (k === 'hot') el.style.setProperty('--slot', sz + 'px'); else { Object.assign(el.style, { width: sz + 'px', height: sz + 'px' }); if (el.classList.contains('rbtn')) el.style.fontSize = sz * 0.5 + 'px'; }
+      const w = el.offsetWidth, h = el.offsetHeight;
+      Object.assign(el.style, { left: Math.max(0, Math.min(W - w, c.x * W)) + 'px', top: Math.max(0, Math.min(H - h, c.y * H)) + 'px' });
     }
+    fit(jA); fit(jB);
   }
+  addEventListener('resize', place);
+  const saveCfg = () => send({ t: 'padcfg', cfg });
+  function beginEdit() { editing = true; $('vTpp').classList.remove('play'); $('jGear').classList.add('on'); $('vTpp').classList.add('editing'); picked = null; mvEnd(); }
+  function endEdit() { if (!editing) return; editing = false; labels(); $('jGear').classList.remove('on'); $('vTpp').classList.remove('editing'); document.querySelectorAll('.picked').forEach((e) => e.classList.remove('picked')); }
+  $('vTpp').addEventListener('pointerdown', (e) => {
+    if (!editing) return;
+    const el = e.target.closest('[data-el]'); if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    picked = el.dataset.el; document.querySelectorAll('.picked').forEach((x) => x.classList.remove('picked')); el.classList.add('picked'); $('jSize').value = Math.round(cfg[picked].s * 100);
+    const sx = e.clientX - el.offsetLeft, sy = e.clientY - el.offsetTop, key = picked;
+    const move = (ev) => { const W = innerWidth, H = innerHeight; cfg[key].x = Math.max(0, Math.min(1 - el.offsetWidth / W, (ev.clientX - sx) / W)); cfg[key].y = Math.max(0, Math.min(1 - el.offsetHeight / H, (ev.clientY - sy) / H)); place(); };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); saveCfg(); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  }, true);
+  $('jSize').addEventListener('input', () => { if (!picked) return; cfg[picked].s = $('jSize').value / 100; place(); saveCfg(); });
+  $('jSwap').addEventListener('pointerdown', () => { for (const [k, c] of Object.entries(cfg)) c.x = Math.max(0, 1 - c.x - EL[k].offsetWidth / innerWidth); place(); saveCfg(); });
+  $('jReset').addEventListener('pointerdown', () => { cfg = mergeCfg(null); place(); send({ t: 'padcfg', cfg: null }); });
+  $('jDone').addEventListener('pointerdown', endEdit);
+  // The gear is where every control setting will live. For now it rearranges the pad.
+  $('jGear').addEventListener('pointerdown', (e) => { e.preventDefault(); goFull(); if (editing) endEdit(); else { if (J.mode) send({ t: 'btn', b: 'exit' }); beginEdit(); } });
 
   // Send stick positions at most once per frame, and only when they change.
   (function loop() {

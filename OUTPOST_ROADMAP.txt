@@ -104,6 +104,33 @@ Not present: workbench/stations, animals to rear, farming, thirst, sleeping, wea
 - Wanted next: floors, ceilings/roofs, stairs, more pieces, workbench and other stations,
   bots depositing into chests and eating/drinking/sleeping, animals to rear, farming, and
   more boat-connected islands with a fuller world.
+- Controller & Chest UX (decided):
+  - Context-sensitive primary action button on the phone (BUILD/PLACE, DEPOSIT/TAKE when in
+    chest with x10 / x100 / All selector pills, CRAFT, MINE/CHOP/ATTACK) plus one temporary
+    secondary action button when two valid actions overlap.
+  - Clean build picker: only show Side picker when placing an edge piece (wall/door), and a
+    compact level pill (L1/L2/L3...) instead of showing all buttons at once.
+  - Show wall height numbers directly on the build map; Demolish removes 1 layer of a wall
+    stack at a time instead of wiping the whole stack.
+- Single Piece Definition & Wall/Floor Rules (decided):
+  - Unify item/piece rules, cost, height, icon, and visual style into one shared definition
+    used by both 2D/3D renderers (built pieces + previews/outlines) and the phone controller.
+  - Taller walls (~2.2 units) so 1 wall = 1 full story (max 2 stacked walls per level).
+    Floors must be supported by a wall on their tile below or an adjacent wall-supported floor.
+- Save Migration for Rule Changes (decided):
+  - Deprecated items (tagged deprecated:true): show a day/night-style banner and delete them
+    sequentially.
+  - Items losing support (tagged losingSupport): highlight them and offer Rebuild / Demolish /
+    Skip for now on the phone; Rebuild shows a top notice ("All highlighted items will be
+    changed") with Final Rebuild or Go Back.
+- 3D Build Sandbox (decided):
+  - Upgrade build mode in 3D so built pieces render fully opaque and planned/outlined pieces
+    render semi-transparent in 3D using the same single piece definition.
+- Deferred for later (keep simpler Step 4 bot life for now):
+  - Remove pre-game bot selector for Outpost and default to 8 persistent clan bots.
+  - Survival-first chance-based bot AI: retreat to heal below 40% HP, hunt & cook by fire,
+    guard shift swaps, chance-based trading/actions, animal reproduction, banishing bots to
+    start their own camp, and future gender/pregnancy mechanics.
 
 
 UPDATE (after the first build pass): Step 1 (four-base placement) is PARTIALLY DONE and Step 2
@@ -190,3 +217,129 @@ Performance note: the target laptop has Intel UHD 620 graphics (1920x1080 at 120
 - When finished with a step, tell the owner in a few lines: what to restart (start.bat)
   and reload, what changed in plain words, and what was and wasn't tested on a real
   phone (so far nothing has been tested on real phones, only in browser windows).
+
+
+7. REVIEW FINDINGS (2026-12-19) - KNOWN PROBLEMS TO FIX BEFORE ADDING MORE
+---------------------------------------------------------------------------
+Bot "dancing" (bots confused, going back and forth). Causes, most certain first:
+ a. botSteer (outpost.js) decides "stuck" by how far the bot MOVED in 0.5 s. A bot sliding
+    along a wall or sidestepping moves enough to look fine, so it never gives up its job.
+    CONFIRMED: tests/outpost-features.test.js "bots recover from deadlocks" fails. Fix: judge
+    by whether the distance to the goal is shrinking.
+ b. spaceBots keeps idle bots 1.4 tiles apart, but beds need the bot within 1.5 tiles and
+    chests need an adjacent tile. Bots push each other out of range, walk back, repeat.
+    Fix: skip spacing for bots at a bed, chest or work site.
+ c. At night a bot only picks a bed with no other bot within 1.5 tiles. With more bots than
+    beds (8 clan bots are planned) bots drop and re-pick beds. Fix: reserve a bed per bot.
+ d. Stairs: the main update loop flips a moving character up then down every 0.55 s while it
+    stands on a stairs tile (hasStairsAt at lv and lv-1). Fix: change level only when the
+    character crosses onto the stairs tile, not while on it.
+ e. Fighting comes before eating, drinking and sleeping. At night crawlers spawn every 1.5 s,
+    so bots can fight all night; a monster they cannot reach keeps them standing still.
+    Fix: ignore unreachable threats, and let low food, thirst or health interrupt fighting.
+Other design risks:
+ - scanMigration deletes ALL old whole-tile blocks (walls, doors, beds, fires) on load and
+   refunds half to one player, with no prompt. Ask first, or convert them to base pieces.
+ - addFoundationSet places 3 of the 4 tiles in setTimeout (10 ms apart), outside the game
+   loop. A save in that gap stores half a foundation, and later tiles are not re-checked.
+   The loop variable idx also shadows the idx() function. Place all four in one step.
+ - data/ (accounts with hashed PINs, the world save) is committed to git and there is no
+   .gitignore. Add one before pushing the repo anywhere.
+ - outpost3d.js clears the whole chunk cache on every buildRev change; while bots build,
+   that is every second or two. Invalidate only the changed chunk.
+ - window.__botErr in the bot error handler throws where there is no window (headless
+   tests). Use a plain variable.
+ - Bot movement has one test only. Add tests for shared beds, shared chests, stairs, and
+   bots with unreachable jobs before building the clan-bot features below.
+
+8. BOT LIFE IDEA (owner's, not built yet)
+-----------------------------------------
+Aim: bots live like a small clan, not workers. Planned:
+ - 8 persistent clan bots by default in Outpost; remove the pre-game bot picker.
+ - Survival first, with chance-based choices instead of fixed scripts: retreat and heal
+   below 40% HP, hunt and cook at campfires, eat/drink/sleep (basic version exists: food,
+   thirst, beds at night, roles builder/lumberjack/miner/farmer/guard).
+ - Guards swap shifts; chance-based trading and other actions between bots.
+ - Animals can be reared and reproduce (needs Step 6).
+ - A bot can be banished and starts its own camp.
+ - Later: gender and pregnancy mechanics.
+Do this only after section 7 is fixed, because more bots makes every dancing cause worse.
+
+
+9. MULTIPLAYER: HOW IT WORKS NOW AND OPEN GAPS (2026-12-19)
+-----------------------------------------------------------
+Only tested with one fake phone plus bots; never with several real phones.
+Shared by all: one island, one save, buildings, the outline plan (global: whoever places a
+  new plan replaces it for everyone, bots drop their jobs), and chests (no owner).
+Per player: account, character, bag, health, food, thirst, bed, camera (max 4 views),
+  build-map cursor and piece/side picks.
+Host-centred: bots follow the host (hub.hostId), or the nearest player if no host. Half of
+  what bots mine goes to the host only. The nightly hand-over goes to a chest, or to the
+  host. Bot stock is one shared pool. A player far from the host gets no bot help.
+Other behaviour: skipping the night needs every living human asleep in a bed (one player
+  without a bed or who is away blocks it). Anyone can pick up anyone's bag. Anyone can
+  demolish anyone's building (refund goes to who demolished). No building ownership.
+When a player LEAVES (onLeave in outpost.js): their character (position, hp, food, bag,
+  pins, bed) is saved under their account and restored when they return. No body stays in
+  the world. Their buildings, beds and chests stay and anyone can use or demolish them.
+  They no longer block the night skip. Items are only dropped as a bag on death, not on
+  leaving. If the HOST leaves, bots follow the nearest player; whether the host crown moves
+  to someone else is decided in server.js (not checked).
+BANISHING A PLAYER DOES NOT EXIST (only a roadmap idea, meant for bots). Decisions needed:
+  - who may banish (host only, or a vote)
+  - what happens to their items, bed and buildings (stay, go to host, or destroyed)
+  - whether the account can rejoin (needs a banned list in server.js accounts)
+  - whether a banished bot, or a banished player's bots, start their own camp
+Unbuilt multiplayer features: per-player outline plans, building owners or teams/clans, bots
+  that split work between players, a night skip that counts only online players near a bed.
+
+
+STATUS OF SECTION 7 (2026-12-19): FIXED in code, tested headless only (8 tests in
+tests/outpost-features.test.js pass; not yet re-checked in a browser or on real phones).
+ a. Stuck check now gives a job up if 4 s of walking never gets the bot 3 tiles away.
+ b. Bots busy at a bed, chest, food chest, water or work spot carry holdUntil and are not
+    pushed by spaceBots.
+ c. Each bot reserves its own bed at night (e.bedI); bots without a bed keep working.
+ d. Stairs change level once when stepping onto the tile (e.stairTile), humans only; bots
+    change level through walkTo/searchLv.
+ e. Bots ignore monsters they cannot reach for 8 s (e.fightSkip), and a bot with food or
+    thirst under 2 only fights monsters within 2.5 tiles.
+ Migration: old whole-tile blocks are KEPT (no automatic deletion). Foundations place all
+ four tiles at once. window.__botErr replaced by a plain variable. .gitignore added
+ (data/, *.bak) and data/ removed from the git index (files stay on disk). The 3D renderer
+ now keeps every building chunk whose contents did not change (chunkSig).
+Still open: section 8 (clan bots) and section 9 (multiplayer gaps, banishing decisions).
+
+
+STATUS OF SECTIONS 8 AND 9 (2026-12-19): BUILT (headless tests + one browser check; no real phones)
+Clan (outpost.js, "The clan: lives of the bots"; saved as snapshot.clan):
+ - Outpost and Outpost 3D start with 8 bots (def.fixedBots; the bot picker is hidden). Each has
+   a number, gender (odd = male, even = female), role (builder, lumberjack, miner, farmer, guard x2,
+   lumberjack, miner). Bots born later are saved and come back (ensureClanBots). Cap 16.
+ - Bots are shared out between players (botOwner: bot number mod players); a bot's mining share and
+   building area follow its player.
+ - Survival: under 40% HP a bot retreats to a fire (or its player) and rests until 75%. A hungry
+   bot with no food by chance (50%) hunts deer for 40 s, then cooks meat at a campfire.
+ - Guards swap shifts: onDuty() flips day/night each day between the two guards; on duty they stand
+   watch near their player, off duty they work and sleep. At each dawn a bot has a 12% chance to
+   change role.
+ - Trading: a bot in a camp swaps 4 of its biggest pile for 4 of something it lacks with the clan
+   stock (on trading trips, and when a clan bot idles near it).
+ - Pregnancy: at nightfall a female bot with a male within 10 tiles has a 25% chance to become
+   pregnant (needs room: cap = min(16, 8 + beds)); the child is born one day (420 s) later.
+ - Deer breed (pairs close together, cooldown 90 s, herd cap 9).
+ - Banish (host, Clan tab in the bag): the bot leaves with 10% of the stock, picks a camp 22-45 tiles
+   away, builds 2 bases + campfire + bed from what it gathers, eats, drinks, sleeps, fights. Banish
+   again to call it back (its things return to the stock).
+Multiplayer:
+ - Each building has an owner (base.own, saved). Only the owner or the host can take it down or take
+   from its chest (anyone can put in). Old and bot-built pieces without an owner are free for all.
+ - Outline plans are per player: placing or drawing a plan replaces only your own outline.
+ - The night is skipped when every player within 30 tiles of a bed is asleep; players far from beds
+   no longer hold it up.
+ - Banish a player (host, Clan tab): they are removed from the world, their things stay as a bag,
+   their buildings become free for all, and they cannot rejoin until the host lifts it (saved in
+   snapshot.banned). Their phone stays connected but shows nothing.
+Not built / decisions left: teams or sharing between chosen players, gender-specific roles, bots
+ dying of old age or age stages for children (children are full bots at once), true server-side
+ kick (the banned phone stays connected), a phone-side warning for the banned player.
