@@ -107,7 +107,7 @@
 <body>
 <div class="bar">
   <select id="acct"></select><input id="newAcct" placeholder="New account" size="12"><button id="addAcct">Add</button>
-  <button id="editBtn">Edit pad</button>
+  <button id="editBtn">Edit pad</button><label>Looking at <select id="tgt"><option value="bot">Bot</option><option value="post">Guard post</option><option value="bed">Bed</option><option value="chest">Chest</option><option value="cook">Cooking station</option><option value="bench">Workbench</option><option value="plot">Planter</option></select></label>
 </div>
 <div id="editTools">
   <span id="pickedName" style="color:var(--accent)">Pick a control</span>
@@ -137,6 +137,7 @@
     <div class="overlay" id="bag"><div class="panelwrap"><div class="tabs" id="tabs"></div><div class="grid" id="bagGrid" style="grid-template-columns:repeat(4,1fr)"></div></div></div>
     <div id="plan"><div id="cursor"></div></div>
     <div class="overlay" id="map"><div style="width:84%;height:80%;background:#2f5d3a;border-radius:10px;position:relative"><div id="mapDot" style="position:absolute;left:50%;top:50%;width:14px;height:14px;border-radius:50%;background:var(--me);border:2px solid #fff"></div></div></div>
+    <div class="overlay" id="itemO"><div class="card" id="itemCard" style="grid-template-columns:150px 1fr 190px"></div></div>
     <div class="overlay" id="botO"><div class="card" id="botCard"></div></div>
     <div class="overlay" id="ordersO"><div class="orders" id="ordersList"></div></div>
     <div class="dim" id="dim"></div>
@@ -196,6 +197,32 @@ function renderBot() {
     row('post', '<span class="k">🗼</span><span>Guard post</span><span class="v">◀ post ' + (bot.post + 1) + ' ▶</span>') + row('follow', '<span class="k">🧭</span><span>Free time</span><span class="v">◀ ' + FOLLOW[bot.follow] + ' ▶</span>') + '</div>' +
     '<div><h4>PERKS</h4>' + R.perks.map((p) => '<div class="perk">' + p + '</div>').join('') + '<h4 style="margin-top:8px">ATTRIBUTES</h4>' + ATTR.map(([a, ic, t]) => '<span class="tag">' + ic + ' ' + t + '</span>').join('') + '</div>';
 }
+// ---- Placed items: each has a name, a state and who works at it. Look at one and press B to open its card. ----
+const GUARDS = ['none', 'B3 🛡️', 'B5 🛡️', 'B7 🛡️'];
+const ITEMS = {
+  post: { ic: '🗼', title: 'Guard post', hp: 30, lvl: 1, rows: [['name', '✎', 'Name', ['Gate watch', 'North tower', 'Beach post']], ['slot1', '🛡️', 'Guard', GUARDS], ['slot2', '🏹', 'Archer', ['none', 'B2 🏹', 'B6 🏹'], 'needs level 2'], ['range', '📏', 'Watch radius', ['small 10', 'normal 22', 'wide 34']], ['when', '🌙', 'Manned', ['day and night', 'night only', 'day only']], ['up', '⬆️', 'Upgrade', ['—', 'Watchtower: wood 10 stone 8']]],
+    perks: ['The assigned guard stands here and fights anything in the radius', 'Level 2 adds an archer slot and a longer radius', 'No guard assigned: it stays empty'] },
+  bed: { ic: '🛏️', title: 'Bed', hp: 8, lvl: 1, rows: [['name', '✎', 'Name', ['Ada\'s bed', 'Guest bed', 'Barracks 1']], ['owner', '👤', 'Belongs to', ['first come', 'you', 'B3', 'B5', 'B1']], ['respawn', '⭐', 'Respawn here', ['yes', 'no']]],
+    perks: ['Whoever owns it sleeps here at night', 'Unclaimed beds are taken by bots without one', 'Better beds rest faster (upgrade with fibre)'] },
+  chest: { ic: '📦', title: 'Chest', hp: 20, lvl: 1, rows: [['name', '✎', 'Name', ['Food store', 'Tool chest', 'Raw meat']], ['takes', '📥', 'Takes', ['anything', 'raw meat', 'cooked', 'wood and stone', 'tools']], ['who', '🔑', 'Who can open', ['everyone', 'clan only', 'you only']], ['feeds', '🍲', 'Cooks work here', ['yes', 'no']]],
+    perks: ['Hunters leave raw meat in a chest that takes it', 'Cooks turn the raw meat into cooked, in the same chest', '24 slots; upgrades add more'] },
+  cook: { ic: '🍲', title: 'Cooking station', hp: 20, lvl: 1, rows: [['name', '✎', 'Name', ['Kitchen', 'Camp stove']], ['slot1', '🍲', 'Cook', ['none', 'B4 🍲', 'B8 🍲']], ['src', '📦', 'Takes meat from', ['nearest chest', 'chest: Raw meat', 'chest: Food store']], ['make', '🥘', 'Makes', ['cooked first', 'stew first']]],
+    perks: ['Its cook turns raw meat in the chest into cooked', 'Hunters fill the chest; cooked goes back in', 'Cooks hunger slower'] },
+  bench: { ic: '🛠️', title: 'Workbench', hp: 16, lvl: 1, rows: [['name', '✎', 'Name', ['Armoury', 'Workshop']], ['slot1', '🔨', 'Crafter', ['any bot', 'B1 🔨', 'B7 🔨']], ['gear', '🛡️', 'Guards repair armour here', ['yes', 'no']], ['stock', '📦', 'Uses materials from', ['nearest chest', 'chest: Tool chest']]],
+    perks: ['A guard with damaged armour walks here and crafts new', 'The crafter makes tools and building parts you queue'] },
+  plot: { ic: '🌱', title: 'Planter', hp: 8, lvl: 1, rows: [['name', '✎', 'Name', ['Veg patch', 'Berry row']], ['slot1', '🌾', 'Farmer', ['nearest', 'B2 🌾', 'B6 🌾']], ['crop', '🥕', 'Grows', ['vegetables', 'berries']]],
+    perks: ['Ripens in about 3 minutes, faster in rain', 'Its farmer picks it when ripe and replants'] },
+};
+const iv = {}; for (const [k, d] of Object.entries(ITEMS)) iv[k] = d.rows.map(() => 0); iv.post[1] = 1;
+const tgt = () => $('tgt').value;
+function itemAdjust(d) { const k = tgt(); if (k === 'bot') return botAdjust(d); const r = ITEMS[k].rows[S.row]; if (r) iv[k][S.row] = (iv[k][S.row] + d + r[3].length) % r[3].length; }
+function renderItem() {
+  const k = tgt(), D = ITEMS[k], row = (i, html) => '<div class="row2' + (S.row === i ? ' sel' : '') + '">' + html + '</div>';
+  const lock = (r) => (r[4] ? '<span class="tag">' + r[4] + '</span>' : '');
+  $('itemCard').innerHTML = '<div class="who"><div style="font-size:46px;margin:8px 0">' + D.ic + '</div><b>' + D.title + '</b><small>level ' + D.lvl + '</small><div class="meter"><i style="width:90%;background:#ff5d73"></i></div><small>' + D.hp + ' hp</small></div>' +
+    '<div>' + D.rows.map((r, i) => row(i, '<span class="k">' + r[1] + '</span><span>' + r[2] + '</span><span class="v">◀ ' + r[3][iv[k][i]] + ' ▶</span>' + lock(r))).join('') + '<div class="free">A: done · on the Name row A opens the phone keyboard</div></div>' +
+    '<div><h4>WHAT IT DOES</h4>' + D.perks.map((p) => '<div class="perk">' + p + '</div>').join('') + '</div>';
+}
 const ORDERS = [['🤝', 'follow'], ['📍', 'here'], ['✋', 'wait'], ['🪓', 'role'], ['⛺', 'banish']];
 
 const $ = (id) => document.getElementById(id);
@@ -218,14 +245,14 @@ const toggle = (m) => setMode(S.mode === m ? 'play' : m);
 function labels() {
   const m = S.mode, held = hotMenu.cur;
   const a = { play: ['berries', 'meat', 'stew', 'veg'].includes(held) ? 'EAT' : ['hand', 'wood', 'stone', 'fibre'].includes(held) ? 'USE' : 'HIT', bag: 'HOLD', build: built.has(S.by * 10 + S.bx) ? 'REMOVE' : 'PLACE', map: 'ZOOM', ordersO: 'ORDER', bot: 'DONE' }[m];
-  $('lblA').textContent = a; $('lblB').textContent = m === 'play' ? 'ORDERS' : 'BACK';
+  $('lblA').textContent = a; $('lblB').textContent = m === 'play' ? ($('tgt').value === 'bot' ? 'ORDERS' : 'OPEN') : 'BACK';
   fit($('A')); fit($('B'));
 }
 function fit(btn) { const sp = btn.querySelector('span'); let z = 20; sp.style.fontSize = z + 'px'; const max = btn.clientWidth * 0.8; while (z > 8 && sp.offsetWidth > max) { z--; sp.style.fontSize = z + 'px'; } }
 
 function render() {
   const m = S.mode;
-  $('botO').classList.toggle('on', m === 'bot'); if (m === 'bot') renderBot();
+  $('botO').classList.toggle('on', m === 'bot' && tgt() === 'bot'); $('itemO').classList.toggle('on', m === 'bot' && tgt() !== 'bot'); if (m === 'bot') { tgt() === 'bot' ? renderBot() : renderItem(); }
   for (const id of ['bag', 'map', 'ordersO']) $(id).classList.toggle('on', m === id);
   $('move').classList.toggle('menu', m !== 'play'); phone.classList.toggle('playing', m === 'play');
   menuNow().draw();
@@ -248,13 +275,13 @@ function press(d) { // 0 up, 1 right, 2 down, 3 left
   const m = S.mode;
   if (m === 'bag') { if (d === 0) S.brow = Math.max(0, S.brow - 1); else if (d === 2) S.brow = Math.min(1, S.brow + 1); else S.bi = (S.bi + (d === 1 ? 1 : 3)) % 4; }
   else if (m === 'build') { if (d === 0) S.by = Math.max(0, S.by - 1); else if (d === 2) S.by = Math.min(4, S.by + 1); else S.bx = Math.max(0, Math.min(9, S.bx + (d === 1 ? 1 : -1))); }
-  else if (m === 'bot') { if (d === 0) S.row = Math.max(0, S.row - 1); else if (d === 2) S.row = Math.min(ROWS.length - 1, S.row + 1); else botAdjust(d === 1 ? 1 : -1); }
+  else if (m === 'bot') { const n = tgt() === 'bot' ? ROWS.length : ITEMS[tgt()].rows.length; if (d === 0) S.row = Math.max(0, S.row - 1); else if (d === 2) S.row = Math.min(n - 1, S.row + 1); else itemAdjust(d === 1 ? 1 : -1); }
   else if (m === 'ordersO') S.ord = Math.max(0, Math.min(ORDERS.length - 1, S.ord + (d === 2 ? 1 : d === 0 ? -1 : 0)));
   else if (m === 'map') { const dot = $('mapDot'); dot.style.left = (parseFloat(dot.style.left) + (d === 1 ? 5 : d === 3 ? -5 : 0)) + '%'; dot.style.top = (parseFloat(dot.style.top) + (d === 2 ? 5 : d === 0 ? -5 : 0)) + '%'; }
   render();
 }
 function page(d) { // the little ◀ ▶
-  if (S.mode === 'bot') { botAdjust(d); render(); return; }
+  if (S.mode === 'bot') { itemAdjust(d); render(); return; }
   if (S.mode === 'play') hotMenu.next(d);
   else if (S.mode === 'bag') S.tab = (S.tab + d + TABS.length) % TABS.length;
   else if (S.mode === 'build') buildMenu.next(d);
@@ -336,7 +363,8 @@ const save = () => { const all = store(); all[account] = cfg; localStorage.setIt
 function loadAccount(n) { account = n; localStorage.setItem('pad2-account', n); cfg = Object.assign(JSON.parse(JSON.stringify(DEF)), store()[n] || {}); picked = null; $('pickedName').textContent = 'Pick a control'; document.querySelectorAll('.picked').forEach((x) => x.classList.remove('picked')); place(); }
 function accounts() { const names = JSON.parse(localStorage.getItem('pad2-accounts') || '["Ada","Tester","Guest"]'); $('acct').innerHTML = names.map((n) => '<option>' + n + '</option>').join(''); $('acct').value = account || localStorage.getItem('pad2-account') || names[0]; }
 $('acct').onchange = () => loadAccount($('acct').value);
-$('addAcct').onclick = () => { const n = $('newAcct').value.trim(); if (!n) return; const names = JSON.parse(localStorage.getItem('pad2-accounts') || '["Ada","Tester","Guest"]'); if (!names.includes(n)) names.push(n); localStorage.setItem('pad2-accounts', JSON.stringify(names)); $('newAcct').value = ''; account = n; accounts(); loadAccount(n); };
+$('addAcct').onclick = () => { const n = $('newAcct').value.trim(); if (!n) return; const names = JSON.parse(localStorage.getItem('pad2-accounts') || '["Ada","Tester","Guest"]'); if (!names.includes(n)) names.push(n); localStorage.setItem('pad2-accounts', JSON.stringify(names)); $('newAcct').value = ''; account = n; $('tgt').onchange = () => { S.row = 0; render(); };
+accounts(); loadAccount(n); };
 function toggleEdit() { editing = !editing; document.body.classList.toggle('editing', editing); phone.classList.toggle('editing', editing); $('gear').classList.toggle('on', editing); $('editBtn').classList.toggle('on', editing); $('editBtn').textContent = editing ? 'Done' : 'Edit pad'; if (editing) setMode('play'); }
 $('editBtn').onclick = toggleEdit; $('gear').onclick = toggleEdit;
 phone.addEventListener('pointerdown', (e) => {
