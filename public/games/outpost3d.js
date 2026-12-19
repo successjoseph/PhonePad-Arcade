@@ -152,6 +152,7 @@ GAMES.push({
     const worldSide = (s) => (s.side === 4 ? 4 : (s.side + (s.k || 0) + 1) % 4);
     const viewSide = (s, ws) => (((ws - (s.k || 0) - 1) % 4) + 4) % 4;
     const echo = (p, s) => hub.send(p.id, { t: 'mode', menu: 'design', brush: s.brush, side: s.side, lv: s.lv || 0, dir: s.dir || 0 });
+    const lookingAtChest = (e, p) => base.chestFor(p) && base.itemLooked(e, yawOf(p))?.kind === 'chest';
     function ctxFor(v, e, s) {
       const pieces = brushesOf(v).map(([k, icon, , cat, p]) => ({ k, icon, name: p.name, cat, edge: p.slot === 'edge', dir: !!p.dir }));
       if (v.migrateMode) return { t: 'ctx', migrate: v.migrateMode, count: v.unsupported.length };
@@ -177,7 +178,7 @@ GAMES.push({
       }
       if (s.design) return { t: 'ctx', mode: 'design', primary: { id: 'enter', label: 'PLACE' }, secondary: null };
       const it = v.ITEMS[e.sel] || v.ITEMS.hand;
-      let primary = { id: 'use', label: it.build ? 'BUILD' : it.food ? 'EAT' : it.heal ? 'HEAL' : it.dmg > 1 ? 'ATTACK' : 'USE', icon: it.icon };
+      let primary = { id: 'use', label: lookingAtChest(e, e.p) ? 'OPEN' : it.build ? 'BUILD' : it.food ? 'EAT' : it.heal ? 'HEAL' : it.dmg > 1 ? 'ATTACK' : 'USE', icon: it.icon };
       let secondary = null;
       if (base.chestFor(e.p)) secondary = { id: 'chest', label: 'OPEN' };
       if (targetOf(v, e)) secondary = { id: 'orders', label: 'ORDERS' };
@@ -191,6 +192,7 @@ GAMES.push({
       if (b === 'useup') { s.use = false; return true; }
       if (b.startsWith('m:')) { if (e) menuTap(p, s, v, e, b.slice(2)); return true; }
       if ((b === 'mback' || b === 'exit') && s.mopen.length && !s.bag && !s.map && !s.orders && !s.wheel && !s.clan) { s.mopen.pop(); return true; }
+      if (b === 'usedown' && e && !s.bag && !s.design && !s.orders && !s.wheel && !s.map && !s.clan && lookingAtChest(e, p)) { menu(p, 'bag'); s.chestMode = true; return true; } // USE on a chest opens it
       if (b === 'usedown') { if (!s.bag && !s.design && !s.orders && !s.wheel && !s.map && !s.clan) s.use = true; return true; }
       if (b === 'bag') { menu(p, s.bag ? null : 'bag'); return true; }
       if (b === 'chest') { if (e && base.chestFor(e.p)) { menu(p, 'bag'); s.chestMode = true; } return true; }

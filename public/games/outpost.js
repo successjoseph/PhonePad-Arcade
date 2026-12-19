@@ -942,7 +942,7 @@ GAMES.push({
     function chestFor(p) { // the chest next to you, if any
       const e = [...heroes.values()].find((h) => h.p === p);
       if (!e) return null;
-      let best = null, bd = 2.3;
+      let best = null, bd = 3.2;
       for (const [i, c] of chests()) { if (c.open === 'me' && c.ok && c.ok !== e.key && !isHost(e)) continue; const d = Math.hypot((i % W) + 0.5 - e.x, Math.floor(i / W) + 0.5 - e.y); if (d < bd) { bd = d; best = c; } }
       return best;
     }
