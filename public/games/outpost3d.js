@@ -173,7 +173,7 @@ GAMES.push({
       if (v.migrateMode) return { t: 'ctx', migrate: v.migrateMode, count: v.unsupported.length };
       if (s.wheel) return { t: 'ctx', mode: 'wheel', primary: { id: 'enter', label: 'OPEN' }, secondary: null };
       if (s.map) return { t: 'ctx', mode: 'map', primary: { id: 'enter', label: 'ZOOM' }, secondary: null };
-      if (s.orders) return { t: 'ctx', mode: 'bag', primary: { id: 'enter', label: 'ORDER' }, secondary: null, chest: false, qty: s.qty };
+      if (s.orders) return { t: 'ctx', mode: 'bag', primary: { id: 'enter', label: s.item ? (s.pend ? 'TRANSFER' : 'DONE') : 'ORDER' }, secondary: null, chest: false, qty: s.qty };
       if (s.bag) {
         const list = bagList(v, e, s.tab), it = list[s.cur];
         let primary = { id: 'enter', label: 'SELECT' }, secondary = null, chest = false;
@@ -197,6 +197,7 @@ GAMES.push({
         if (base.chestFor(e.p)) secondary = { id: 'bag', label: 'CHEST' };
       }
       if (targetOf(v, e)) secondary = { id: 'orders', label: 'ORDERS' };
+      else if (base.itemLooked(e, yawOf(e.p))) secondary = { id: 'orders', label: 'OPEN' };
       return { t: 'ctx', mode: 'play', primary, secondary };
     }
 
@@ -212,7 +213,11 @@ GAMES.push({
       if (b === 'piece') { if (s.design) { s.piece = !s.piece; } return true; }
       if (b === 'qty') { if (s.bag) s.qty = s.qty === 10 ? 100 : s.qty === 100 ? 'all' : 10; return true; }
       if (b === 'zoomout') { if (s.map && s.view) s.view.z = Kit.clamp(s.view.z * 1.33, 10, 130); return true; }
-      if (b === 'orders') { const t = e && targetOf(v, e); if (t) { s.target = t.key; menu(p, 'orders'); } return true; }
+      if (b === 'orders') {
+        const t = e && targetOf(v, e), it = !t && e ? base.itemLooked(e, yawOf(p)) : null;
+        if (t) { s.target = t.key; s.item = null; menu(p, 'orders'); } else if (it) { s.item = it; s.pend = null; s.target = null; menu(p, 'orders'); }
+        return true;
+      }
       if (b === 'map') { // the small square button: opens and closes the big map
         if (!s.map && e) { s.view = { x: e.x, y: e.y, z: 40 }; s.mapIn = 0; }
         menu(p, s.map || !e ? null : 'map');
@@ -258,6 +263,13 @@ GAMES.push({
           const g = v.ready && e ? v.ghost(e) : null;
           if (g && b === 'enter') base.placeAt(p, g.x, g.y, g.k, g.side, g.lv, -1);
           else if (g && b === 'demolish') base.demolishAt(p, g.x, g.y, g.slot === 'edge' ? g.side : 4, g.lv);
+        }
+        else if (s.orders && e && s.item) { // an item card: up/down pick a row, left/right change it, A saves (or transfers)
+          const card = base.itemCard(s.item);
+          if (!card) menu(p, null);
+          else if (b === 'enter') { if (s.pend) { base.itemTransfer(p, s.item, s.pend.key); s.pend = null; } else menu(p, null); }
+          else if (b === 'up' || b === 'down') { s.cur = Kit.clamp(s.cur + (b === 'down' ? 1 : -1), 0, card.rows.length - 1); s.pend = null; }
+          else if (b === 'left' || b === 'right') { const r = card.rows[Kit.clamp(s.cur, 0, card.rows.length - 1)], res = base.itemAdjust(p, s.item, r.k, b === 'right' ? 1 : -1); s.pend = res.conflict || null; if (s.pend) s.pend.row = r.k; }
         }
         else if (s.orders && e) {
           const t = heroOf2(v, s.target), list = ordersList(v, e, t);
@@ -1144,7 +1156,28 @@ GAMES.push({
         ctx.fillStyle = '#fff'; ctx.fillText(b[1], bx + cell / 2, y + 6 + cell / 2 + 2);
       });
     }
+    function itemPanel(ctx, v, q, s) {
+      const card = base.itemCard(s.item); if (!card) return;
+      const rows = card.rows, pw = Math.min(380, q.w - 20), ph = 96 + rows.length * 38 + 40, px = q.x + (q.w - pw) / 2, py = q.y + Math.max(8, (q.h - ph) / 2);
+      panel(ctx, px, py, pw, ph, 'rgba(18,21,40,.95)');
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 18px system-ui'; ctx.fillText(card.icon + ' ' + card.title, px + 14, py + 22, pw - 28);
+      ctx.fillStyle = '#9aa0c3'; ctx.font = '12px system-ui'; ctx.fillText(card.type + ' · ' + card.hp + ' hp', px + 14, py + 44, pw - 28);
+      ctx.fillStyle = '#7cf0c5'; ctx.fillText(card.note, px + 14, py + 64, pw - 28);
+      s.cur = Kit.clamp(s.cur, 0, rows.length - 1);
+      rows.forEach((r, i) => {
+        const y = py + 80 + i * 38;
+        panel(ctx, px + 8, y, pw - 16, 34, i === s.cur ? '#34406e' : '#161a2e');
+        if (i === s.cur) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(px + 8, y, pw - 16, 34); }
+        ctx.fillStyle = '#9aa0c3'; ctx.font = '13px system-ui'; ctx.textAlign = 'left'; ctx.fillText(r.label, px + 18, y + 17, 120);
+        ctx.fillStyle = '#eef0ff'; ctx.font = 'bold 14px system-ui'; ctx.textAlign = 'right'; ctx.fillText('◀  ' + r.val + '  ▶', px + pw - 18, y + 17, pw - 160);
+        if (s.pend && s.pend.row === r.k) { ctx.fillStyle = '#ffb347'; ctx.font = '11px system-ui'; ctx.textAlign = 'right'; ctx.fillText(s.pend.label + ' is on ' + s.pend.at + ' · ' + s.pend.when + ' — press TRANSFER', px + pw - 18, y + 31, pw - 30); }
+      });
+      ctx.textAlign = 'left'; ctx.fillStyle = '#9aa0c3'; ctx.font = '11px system-ui';
+      ctx.fillText('Changes save when you close. A busy worker only moves if you press TRANSFER.', px + 14, py + ph - 14, pw - 28);
+    }
     function ordersPanel(ctx, v, q, s) {
+      if (s.item) return itemPanel(ctx, v, q, s);
       const e = q.e, t = heroOf2(v, s.target), list = ordersList(v, e, t);
       if (!t) return;
       const pw = Math.min(300, q.w - 20), ph = 70 + list.length * 34 + 14, px = q.x + 16, py = q.y + (q.h - ph) / 2;
@@ -1154,7 +1187,8 @@ GAMES.push({
       ctx.fillText((t.p.bot ? '🤖 ' : '🧑 ') + t.p.label, px + 14, py + 20, pw - 28);
       ctx.fillStyle = '#9aa0c3'; ctx.font = '12px system-ui';
       const state = t.dead > 0 ? 'down' : t.sleeping ? 'asleep' : t.resting ? 'resting' : t.stay ? 'waiting' : t.follow === e.key ? 'with you' : t.p.bot ? (t.role === 'guard' ? 'on guard' : 'working') : 'online';
-      ctx.fillText(`${Math.ceil(t.hp)} hp · food ${Math.round(t.food ?? 0)} · ${t.role || 'player'} · ${state}`, px + 14, py + 42, pw - 28);
+      const at = t.p.bot && base.attrOf ? base.attrOf(t.key) : null;
+      ctx.fillText(`${Math.ceil(t.hp)} hp · food ${Math.round(t.food ?? 0)} · ${t.role || 'player'} · ${state}` + (at ? ` · 💪${at.str} 🧱${at.grit} 🧠${at.wit}` : ''), px + 14, py + 42, pw - 28);
       list.forEach((it, i) => {
         const y = py + 62 + i * 34;
         panel(ctx, px + 8, y, pw - 16, 30, i === s.cur ? '#34406e' : '#161a2e');

@@ -136,6 +136,18 @@ GAMES.push({
     let saveIn = SAVE_EVERY, savedAt = -1, saving = false, spawnIn = 1, regrowIn = 5, kitIn = 0, lastPhase = '', banner = null;
     let weather = 'clear', weatherIn = 120;
     const BOT_ROLES = ['builder', 'lumberjack', 'miner', 'farmer', 'guard', 'guard', 'lumberjack', 'miner'];
+    const ATTR_MAIN = { guard: 'str', hunter: 'str', miner: 'grit', lumberjack: 'grit', cook: 'wit', builder: 'wit', farmer: 'wit' };
+    function rollAttr(role, from) { // luck of the draw at birth, leaning toward a parent's strengths
+      const a = { str: 0, grit: 0, wit: 0 };
+      for (const k of Object.keys(a)) a[k] = Kit.clamp(Math.round((from ? from[k] * 0.5 : 0) + Math.random() * (from ? 4 : 5)), 0, 6);
+      if (role && ATTR_MAIN[role]) a[ATTR_MAIN[role]] = Math.min(6, a[ATTR_MAIN[role]] + 2);
+      return a;
+    }
+    function roleFromAttr(a, parentRole) {
+      if (parentRole && Math.random() < 0.4) return parentRole;
+      const top = Object.keys(a).sort((x, y) => a[y] - a[x])[0];
+      return Kit.pick({ str: ['guard', 'hunter'], grit: ['miner', 'lumberjack'], wit: ['cook', 'builder', 'farmer'] }[top]);
+    }
     const ALL_ROLES = ['builder', 'lumberjack', 'miner', 'farmer', 'guard', 'hunter', 'cook'];
     const CLAN_MAX = 16, BOT_PAL = ['#cfd3e6', '#a3b1ff', '#ffb4a2', '#b5e48c', '#f9c74f', '#90e0ef', '#e0aaff', '#ffd6a5'];
     let clan = {};             // the bots' lives, by bot id: { n, g: 'm'|'f', role, banished, camp, preg, inv }
@@ -246,7 +258,7 @@ GAMES.push({
       for (const e of heroes.values()) {
         if (!e.p.bot) { chars[e.key] = pack(e); continue; }
         const c = clan[e.key]; if (!c) continue;
-        c.role = e.role; c.stay = !!e.stay; c.kid = e.kidUntil || 0; c.follow = e.follow || null; c.home = e.home || null; c.banished = !!e.banished; c.camp = e.camp || null; c.preg = Math.round(e.preg || 0); c.inv = e.banished ? e.inv : undefined;
+        c.homed = !!e.homed; c.autoHome = !!e.autoHome; c.role = e.role; c.stay = !!e.stay; c.kid = e.kidUntil || 0; c.follow = e.follow || null; c.home = e.home || null; c.banished = !!e.banished; c.camp = e.camp || null; c.preg = Math.round(e.preg || 0); c.inv = e.banished ? e.inv : undefined;
       }
       return JSON.stringify({
         v: 1, game: 'outpost', seed, time: Math.round(time * 10) / 10, weather, weatherIn: Math.round(weatherIn),
@@ -349,6 +361,90 @@ GAMES.push({
     };
     const nearStation = (e, kind, d) => stations(kind).some((s) => dist(s, e) < d);
     const fires = () => stations('fire');
+    // ---- Items you can name and put to work: their state decides what can be done with them ----
+    const ITEM_KINDS = { post: ['🗼', 'Guard post', 'guard'], bed: ['🛏️', 'Bed', null], chest: ['📦', 'Chest', null], cook: ['🍲', 'Cooking station', 'cook'], bench: ['🛠️', 'Workbench', null], plot: ['🌱', 'Planter', 'farmer'] };
+    const NAME_PRE = ['', 'Gate watch', 'North tower', 'Beach post', 'Back door', 'Lookout', 'Home', 'Kitchen', 'Store', 'Farm'];
+    const SHIFTS = ['both', 'day', 'night'], SHIFT_TXT = { both: 'day and night', day: 'day only', night: 'night only' }, RADS = [6, 10, 14], TAKES = ['any', 'meat', 'cooked', 'materials'], TAKES_TXT = { any: 'anything', meat: 'raw meat', cooked: 'cooked food', materials: 'wood and stone' };
+    const pieceOf = (s, kind) => { const b = builds.get(s.i), ld = s.lv ? b?.levels?.[s.lv] : b; return ld?.top?.k === kind ? ld.top : ld?.k === kind ? ld : null; };
+    const items = (kind) => stations(kind).map((s) => ({ ...s, kind, pc: pieceOf(s, kind) })).filter((s) => s.pc);
+    const nameOf = (s) => s.pc.name || `${ITEM_KINDS[s.kind][1]} ${items(s.kind).findIndex((o) => o.i === s.i && o.lv === s.lv) + 1}`;
+    const shiftNow = () => (isNight() ? 'night' : 'day');
+    const onShift = (pc) => !pc.sh || pc.sh === 'both' || pc.sh === shiftNow();
+    const overlapSh = (a = 'both', b = 'both') => a === 'both' || b === 'both' || a === b;
+    const groupOf = (kind) => (kind === 'bed' ? 'bed' : 'work');
+    const mineOf = (key, kind) => items(kind).filter((s) => s.pc.w === key);
+    const postNow = (e) => mineOf(e.key, 'post').find((s) => onShift(s.pc)) || null;
+    function busyAt(key, exclPc, shift, group) { // is this bot already doing something at the same time?
+      for (const kind of Object.keys(ITEM_KINDS)) if (groupOf(kind) === group) for (const s of items(kind)) if (s.pc !== exclPc && s.pc.w === key && overlapSh(s.pc.sh, shift)) return s;
+      return null;
+    }
+    function refreshHomed(key) {
+      const b = heroes.get(key); if (!b) return;
+      const mine = Object.keys(ITEM_KINDS).flatMap((k) => k === 'bed' || k === 'chest' ? [] : mineOf(key, k));
+      if (mine.length) { b.home = { x: mine[0].x, y: mine[0].y }; b.homed = true; b.job = null; b.follow = null; } else if (b.homed && b.autoHome) { b.homed = false; }
+      b.autoHome = mine.length > 0;
+    }
+    function assignTo(s, key) {
+      const old = s.pc.w; s.pc.w = key || undefined;
+      if (old) refreshHomed(old);
+      if (key) refreshHomed(key);
+    }
+    const cyc = (arr, cur, d) => arr[(Math.max(0, arr.indexOf(cur)) + d + arr.length) % arr.length];
+    const itemRef = (ref) => (ref && ITEM_KINDS[ref.kind] ? items(ref.kind).find((x) => x.i === ref.i && x.lv === (ref.lv || 0)) : null);
+    function itemLooked(e, yaw) {
+      let best = null, bd = 1e9;
+      for (const kind of Object.keys(ITEM_KINDS)) for (const s of items(kind)) {
+        const dx = s.x - e.x, dy = s.y - e.y, d = Math.hypot(dx, dy);
+        if (d > 4.5 || d < 0.2 || s.lv !== (e.lv || 0)) continue;
+        if (d > 0.9 && (dx * Math.cos(yaw) + dy * Math.sin(yaw)) / d < 0.86) continue;
+        if (d < bd) { bd = d; best = { i: s.i, lv: s.lv, kind }; }
+      }
+      return best;
+    }
+    function itemCard(ref) {
+      const s = itemRef(ref); if (!s) return null;
+      const pc = s.pc, kind = ref.kind, w = pc.w ? heroes.get(pc.w) : null, rows = [{ k: 'name', label: 'Name', val: nameOf(s) }];
+      const wl = { post: 'Guard', cook: 'Cook', plot: 'Farmer', bed: 'Belongs to' }[kind];
+      if (wl) rows.push({ k: 'w', label: wl, val: w ? w.p.label : kind === 'bed' ? 'first come' : 'none' });
+      if (kind === 'post') rows.push({ k: 'sh', label: 'Manned', val: SHIFT_TXT[pc.sh || 'both'] }, { k: 'rad', label: 'Watch radius', val: (pc.rad || 10) + ' tiles' });
+      if (kind === 'chest') rows.push({ k: 'takes', label: 'Takes', val: TAKES_TXT[pc.takes || 'any'] });
+      let note = '';
+      if (kind === 'post') note = !w ? 'Empty: nobody is watching here' : w.dead > 0 ? w.p.label + ' is down' : onShift(pc) ? w.p.label + ' is on watch' : w.p.label + ' is off shift';
+      else if (kind === 'chest') note = Object.entries(pc.inv || {}).filter(([, n]) => n > 0).map(([k, n]) => n + ITEMS[k].icon).join(' ') || 'Empty';
+      else if (kind === 'plot') note = pc.g >= 1 ? 'Ripe' : 'Growing';
+      else if (kind === 'bed') note = w ? w.p.label + (w.sleeping ? ' is asleep here' : ' sleeps here') : 'Unclaimed: a bot without a bed will take it at dusk';
+      return { kind, icon: ITEM_KINDS[kind][0], title: nameOf(s), type: ITEM_KINDS[kind][1], hp: Math.round(pc.hp || 0), rows, note };
+    }
+    function workerKeys(kind, s) {
+      const need = ITEM_KINDS[kind][2];
+      return [null, ...[...heroes.values()].filter((h) => h.p.bot && !h.banished && (!need || h.role === need)).sort((a, b) => (+!!mineOf(a.key, kind).length) - (+!!mineOf(b.key, kind).length)).map((h) => h.key)];
+    }
+    function itemAdjust(p, ref, row, d) { // returns { conflict } if the choice needs TRANSFER HERE; otherwise it is saved at once
+      const s = itemRef(ref); if (!s) return {};
+      const pc = s.pc, kind = ref.kind;
+      if (row === 'name') pc.name = cyc(NAME_PRE, pc.name || '', d);
+      else if (row === 'rad') pc.rad = cyc(RADS, pc.rad || 10, d);
+      else if (row === 'takes') pc.takes = cyc(TAKES, pc.takes || 'any', d);
+      else if (row === 'sh') {
+        const nx = cyc(SHIFTS, pc.sh || 'both', d), clash = pc.w && busyAt(pc.w, pc, nx, 'work');
+        if (clash) { hub.tell(p.id, `${heroes.get(pc.w).p.label} is also on ${nameOf(clash)} then`); return {}; }
+        pc.sh = nx;
+      } else if (row === 'w') {
+        const keys = workerKeys(kind, s), key = cyc(keys, pc.w || null, d);
+        if (key) {
+          const clash = busyAt(key, pc, kind === 'bed' ? 'both' : pc.sh || 'both', groupOf(kind));
+          if (clash) return { conflict: { key, label: heroes.get(key).p.label, at: nameOf(clash), when: SHIFT_TXT[clash.pc.sh || 'both'] } };
+        }
+        assignTo(s, key);
+      }
+      buildRev++; save(); return {};
+    }
+    function itemTransfer(p, ref, key) {
+      const s = itemRef(ref); if (!s || !key || !heroes.get(key)) return false;
+      const kind = ref.kind;
+      for (let c; (c = busyAt(key, s.pc, kind === 'bed' ? 'both' : s.pc.sh || 'both', groupOf(kind)));) { hub.tell(p.id, `${heroes.get(key).p.label} moved from ${nameOf(c)}`); assignTo(c, null); }
+      assignTo(s, key); buildRev++; save(); return true;
+    }
     // A cooking station cooks like a fire does; a stew needs the station itself.
     const nearKind = (e, kind, d) => (kind === 'fire' ? nearStation(e, 'fire', d) || nearStation(e, 'cook', d) : nearStation(e, kind, d));
     const nearFire = (e, d) => nearStation(e, 'fire', d);
@@ -392,7 +488,8 @@ GAMES.push({
         if (p.bot) {
           const n = +String(p.id).replace(/\D/g, '') || botIdx + 1;
           const lf = clan[key] || (clan[key] = { n, g: n % 2 ? 'm' : 'f', role: BOT_ROLES[(n - 1) % BOT_ROLES.length], banished: false, camp: null, preg: 0 });
-          Object.assign(e, { kidUntil: lf.kid || 0, stay: !!lf.stay, follow: lf.follow || null, home: lf.home || null, role: lf.role, gender: lf.g, banished: !!lf.banished, camp: lf.camp || null, preg: lf.preg || 0 });
+          if (!lf.attr) lf.attr = rollAttr(lf.role);
+          Object.assign(e, { homed: !!lf.homed, autoHome: !!lf.autoHome, kidUntil: lf.kid || 0, stay: !!lf.stay, follow: lf.follow || null, home: lf.home || null, role: lf.role, gender: lf.g, banished: !!lf.banished, camp: lf.camp || null, preg: lf.preg || 0 });
           if (lf.inv) e.inv = { ...lf.inv };
         }
         if (c) {
@@ -649,7 +746,7 @@ GAMES.push({
     }
     function swing(e, it, list) {
       e.cool = it.cool + (e.p.bot ? BOT_SLOW : 0); e.swing = 0.18;
-      const dmg = e.p.bot ? BOT_DMG : it.dmg, reach = it.reach;
+      const dmg = e.p.bot ? BOT_DMG + Math.floor((clan[e.key]?.attr?.str || 0) / 3) : it.dmg, reach = it.reach;
       let best = null, bd = Infinity;
       for (const m of mobs) {
         const d = dist(m, e) - m.r, a = Math.atan2(m.y - e.y, m.x - e.x);
@@ -677,7 +774,7 @@ GAMES.push({
     }
     function farm(e, lead, walkTo, hold, list) { // farmers pick ripe planters
       if (e.role !== 'farmer') return false;
-      const t = stations('plot').filter((q) => !q.lv && ripe(q.i) && dist(q, lead) < 30).sort((a, b) => dist(a, e) - dist(b, e))[0];
+      const t = stations('plot').filter((q) => !q.lv && ripe(q.i) && (!pieceOf(q, 'plot')?.w || pieceOf(q, 'plot').w === e.key) && dist(q, lead) < 30).sort((a, b) => dist(a, e) - dist(b, e))[0];
       if (!t) return false;
       if (dist(t, e) < 1.5) { e.aim = Math.atan2(t.y - e.y, t.x - e.x); if (e.cool <= 0 || e.cool === undefined) harvest(e, t.i, list); hold(); return true; }
       const found = search(e, (i) => (i !== t.i && dist(centreOf(i), t) < 1.2 ? i : null), 3000);
@@ -1191,7 +1288,8 @@ GAMES.push({
       // Bots live their own lives round a home spot. Only a bot someone asked to follow them follows.
       if (!e.home) e.home = { x: e.x, y: e.y };
       const who = e.follow ? humansOf(list).find((h) => h.key === e.follow) : null, following = !!who;
-      const lead = who || e.home;
+      const nearH = humansOf(list).filter((h) => h.dead <= 0).sort((a, b) => dist(a, e) - dist(b, e))[0];
+      const lead = who || (e.homed ? e.home : (nearH || e.home)); // a bot with nothing to do stays with whoever is nearest
       if (e.stay) { e.holdUntil = time + 1.2; e.job = null; return; } // told to wait here
       if (following && dist(e, lead) > (e.hunting ? 60 : 48)) { Object.assign(e, freeNear(lead.x + Kit.rand(-2, 2), lead.y + Kit.rand(-2, 2))); e.job = null; return; }
       const hold = () => { e.holdUntil = time + 1.2; }; // busy at a bed, chest or work spot: don't get pushed away
@@ -1215,9 +1313,9 @@ GAMES.push({
         return;
       }
       // 1. Fight anything dangerous.
-      const threatRange = onDuty(e) ? 12 : 7;
+      const myPost = e.role === 'guard' ? postNow(e) : null, threatRange = onDuty(e) ? 12 : 7;
       const desperate = e.food < 2 || (e.thirst ?? MAXTHIRST) < 2, close = (m) => dist(m, e) - m.r < 2.5;
-      const threats = mobs.filter((m) => m.kind !== 'deer' && (dist(m, e) < threatRange || dist(m, lead) < 6) && (close(m) || (!desperate && !(e.fightSkip > time))));
+      const threats = mobs.filter((m) => m.kind !== 'deer' && (dist(m, e) < threatRange || dist(m, lead) < 6 || (myPost && dist(m, myPost) < (myPost.pc.rad || 10))) && (close(m) || (!desperate && !(e.fightSkip > time))));
       if (threats.length) {
         e.sleeping = false;
         const m = threats.reduce((x, y) => (dist(x, e) < dist(y, e) ? x : y));
@@ -1265,15 +1363,17 @@ GAMES.push({
       }
       if (e.role === 'hunter' && (stock.meat || 0) + (stock.cooked || 0) < 8 && !(e.huntUntil > time) && !(e.huntCool > time)) { e.huntCool = time + 45; e.huntUntil = time + 40; }
       if (e.huntUntil > time && hunt(e, list, walkTo, face)) return;
+      if (e.role === 'hunter' && (stock.meat || 0) > 0 && depositMeat(e, lead, walkTo, hold)) return;
+      if (e.role === 'cook' && cookChest(e, lead, walkTo, hold)) return;
       if ((stock.meat || 0) > 0 && cookAt(e, stock, walkTo)) return;
       if (isNight() && !onDuty(e)) {
-        const beds = stations('bed').filter((s) => !s.lv);
-        if (e.bedI != null && !beds.some((s) => s.i === e.bedI)) e.bedI = null;
-        if (e.bedI == null) { // reserve the nearest bed nobody else has reserved
-          const mine = new Set(others(e).map((o) => o.bedI).filter((v) => v != null));
-          const pick = beds.filter((s) => dist(s, lead) < 25 && !mine.has(s.i)).sort((a, b) => dist(a, e) - dist(b, e))[0];
-          if (pick) e.bedI = pick.i;
+        const beds = items('bed').filter((s) => !s.lv);
+        let own = beds.find((s) => s.pc.w === e.key);
+        if (!own) { // claim the nearest bed nobody owns
+          own = beds.filter((s) => !s.pc.w && dist(s, lead) < 25).sort((a, b) => dist(a, e) - dist(b, e))[0];
+          if (own) own.pc.w = e.key;
         }
+        e.bedI = own ? own.i : null;
         if (e.bedI != null) {
           const bs = centreOf(e.bedI);
           if (dist(bs, e) < 1.5) { e.sleeping = true; hold(); return; }
@@ -1284,7 +1384,7 @@ GAMES.push({
       }
       // Guards on duty stand watch near the player instead of working. Guards swap day and night shifts each day.
       if (onDuty(e)) {
-        const post = stations('post').filter((q) => !q.lv && dist(q, lead) < 22).sort((a, b) => dist(a, e) - dist(b, e))[0];
+        const post = myPost || stations('post').filter((q) => !q.lv && !pieceOf(q, 'post')?.w && dist(q, lead) < 22).sort((a, b) => dist(a, e) - dist(b, e))[0];
         const watch = post || lead; // guards stand at a guard post if there is one, otherwise by you
         if (dist(e, watch) > (post ? 2.4 : 5)) { const found = search(e, (i) => (dist(centreOf(i), watch) < (post ? 2 : 4) ? i : null), 4000); if (found) walkTo(found.step); }
         else hold();
@@ -1366,11 +1466,11 @@ GAMES.push({
       const surplus = Object.entries(stock).map(([k, n]) => [k, n - (short[k] || 0)]).filter(([, n]) => n > 0);
       const surplusTotal = surplus.reduce((s, [, n]) => s + n, 0);
       if (surplusTotal >= 8 && !(e.chestPutSkip > time)) {
-        const cand = new Map(chests().filter(([i]) => dist(centreOf(i), lead) < 45));
+        const cand = new Map(chests().filter(([i, c]) => (!c.takes || c.takes === 'any') && dist(centreOf(i), lead) < 45));
         const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
         if (near) {
           if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return; }
-          hold(); const c = cand.get(near.hit); let put = '';
+          hold(); const c = cand.get(near.hit); c.inv = c.inv || {}; let put = '';
           for (const [k, n] of surplus) {
             c.inv[k] = (c.inv[k] || 0) + n; stock[k] -= n; if (!stock[k]) delete stock[k];
             put += `${n}${ITEMS[k].icon} `;
@@ -1417,7 +1517,7 @@ GAMES.push({
 
     // ---- The clan: lives of the bots ----
     const heroOf = (p) => [...heroes.values()].find((h) => h.p === p);
-    const onDuty = (e) => e.role === 'guard' && ((isNight() ? 0 : 1) + (clan[e.key]?.n || 0) + dayNum()) % 2 === 0; // two guards swap day and night each day
+    const onDuty = (e) => e.role === 'guard' && (postNow(e) ? true : !mineOf(e.key, 'post').length && ((isNight() ? 0 : 1) + (clan[e.key]?.n || 0) + dayNum()) % 2 === 0); // two guards swap day and night each day
     const newBotObj = (n) => ({ id: '#b' + n, num: n, label: 'B' + n, tag: 'B' + n, color: BOT_PAL[(n - 1) % BOT_PAL.length], bot: true, connected: true, input: { x: 0, y: 0, x2: 0, y2: 0 } });
     function ensureClanBots() { // bots born in earlier sessions come back with the world
       if (!Array.isArray(hub.bots)) return;
@@ -1447,6 +1547,28 @@ GAMES.push({
       if (dist(deer, e) - deer.r < 1.2) { face(deer); if (e.cool <= 0) swing(e, ITEMS.sword, list); return true; }
       const t = tileOf(deer), found = search(e, (i) => (i === t || neighbours4(t).includes(i) ? i : null), 2000);
       if (found) { walkTo(found.step); return true; }
+      return false;
+    }
+    const takesMeat = (c) => !c.takes || c.takes === 'any' || c.takes === 'meat';
+    function depositMeat(e, lead, walkTo, hold) { // hunters bring raw meat to a chest that takes it
+      const cand = new Map(chests().filter(([i, c]) => takesMeat(c) && dist(centreOf(i), lead) < 45));
+      const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
+      if (!near) return false;
+      if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return true; }
+      hold(); const c = cand.get(near.hit); c.inv = c.inv || {}; c.inv.meat = (c.inv.meat || 0) + stock.meat;
+      float(centreOf(near.hit).x, centreOf(near.hit).y - 0.5, `${e.p.label} stored ${stock.meat}🥩`, '#d6ffe9'); delete stock.meat; return true;
+    }
+    function cookChest(e, lead, walkTo, hold) { // cooks turn the raw meat in a chest into cooked meat, in the same chest
+      const mine = mineOf(e.key, 'cook')[0];
+      const cand = new Map(chests().filter(([i, c]) => (c.inv?.meat || 0) > 0 && dist(centreOf(i), mine || lead) < 45));
+      const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
+      if (near) {
+        if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return true; }
+        hold(); const c = cand.get(near.hit), n = c.inv.meat, extra = Math.random() < (clan[e.key]?.attr?.wit || 0) * 0.08 ? 1 : 0;
+        delete c.inv.meat; c.inv.cooked = (c.inv.cooked || 0) + n + extra;
+        float(centreOf(near.hit).x, centreOf(near.hit).y - 0.5, `${e.p.label} cooked ${n + extra}🍖`, '#d6ffe9'); return true;
+      }
+      if (mine && dist(mine, e) > 2) { const f = search(e, (i) => (dist(centreOf(i), mine) < 1.8 ? i : null), 3000); if (f) { walkTo(f.step); return true; } }
       return false;
     }
     function cookAt(e, store, walkTo) { // meat becomes cooked meat next to a campfire
@@ -1545,7 +1667,8 @@ GAMES.push({
     function giveBirth(mother) {
       const n = Math.max(0, ...Object.values(clan).map((c) => c.n || 0)) + 1;
       if (Object.keys(clan).length >= CLAN_MAX || !Array.isArray(hub.bots)) return;
-      clan['#b' + n] = { n, g: Math.random() < 0.5 ? 'm' : 'f', role: Kit.pick(ALL_ROLES), banished: false, camp: null, preg: 0, kid: dayNum() + 2 };
+      clan['#b' + n] = { n, g: Math.random() < 0.5 ? 'm' : 'f', banished: false, camp: null, preg: 0, kid: dayNum() + 2 };
+      const mAttr = clan[mother.key]?.attr; clan['#b' + n].attr = rollAttr(null, mAttr); clan['#b' + n].role = roleFromAttr(clan['#b' + n].attr, mother.role);
       hub.bots.push(newBotObj(n));
       float(mother.x, mother.y - 1, '👶 A baby bot!', '#ffd1e8');
       hub.tellAll(`${mother.p.label} had a child: B${n} joined the clan`);
@@ -1634,9 +1757,9 @@ GAMES.push({
         const r = what.slice(5); if (!ALL_ROLES.includes(r)) return false;
         b.role = r; b.job = null; hub.tell(p.id, `${b.p.label} is now a ${r}`);
       }
-      else if (what === 'follow') { b.follow = e.key; b.stay = false; b.job = null; hub.tell(p.id, `${b.p.label} follows you`); }
-      else if (what === 'free') { b.follow = null; b.stay = false; b.job = null; b.home = { x: b.x, y: b.y }; hub.tell(p.id, `${b.p.label} carries on here by itself`); }
-      else if (what === 'here') { b.follow = null; b.stay = false; b.job = null; b.home = { x: e.x, y: e.y }; hub.tell(p.id, `${b.p.label} will work around here`); }
+      else if (what === 'follow') { b.follow = e.key; b.stay = false; b.homed = false; b.job = null; hub.tell(p.id, `${b.p.label} follows you`); }
+      else if (what === 'free') { b.follow = null; b.stay = false; b.homed = false; b.job = null; hub.tell(p.id, `${b.p.label} stays with whoever is nearest`); }
+      else if (what === 'here') { b.follow = null; b.stay = false; b.homed = true; b.autoHome = false; b.job = null; b.home = { x: e.x, y: e.y }; hub.tell(p.id, `${b.p.label} will work around here`); }
       else if (what === 'stay') { b.stay = true; b.job = null; hub.tell(p.id, `${b.p.label} will wait here`); }
       else return false;
       save(); return true;
@@ -1864,7 +1987,7 @@ GAMES.push({
           if (e.food <= 0 || e.thirst <= 0) { e.hp -= dt / 8; if (e.hp <= 0) die(e); }
           else if (e.food >= 5 && e.thirst >= 5 && e.hp < MAXHP) e.hp = Math.min(MAXHP, e.hp + dt / (nearFire(e, 4) ? 4 : 12));
         } else {
-          e.food = Math.max(0, (e.food ?? MAXFOOD) - dt / 60);
+          e.food = Math.max(0, (e.food ?? MAXFOOD) - dt / 60 * ({ cook: 0.7, guard: 1.25, hunter: 1.25 }[e.role] || 1) * (1.2 - 0.06 * (clan[e.key]?.attr?.grit || 0)));
           e.thirst = Math.max(0, (e.thirst ?? MAXTHIRST) - dt / 55);
           if ((e.food <= 0 || e.thirst <= 0) && e.hp > 1) e.hp = Math.max(1, e.hp - dt / 12);
           else if (e.food >= 4 && e.thirst >= 4 && e.hp < MAXHP) e.hp = Math.min(MAXHP, e.hp + dt / 10);
@@ -2190,7 +2313,7 @@ GAMES.push({
       }
     }
     return {
-      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, banishBot, banPlayer, demolishAll, setFly, migrateAction,
+      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, attrOf: (key) => clan[key]?.attr || null, itemLooked, itemCard, itemAdjust, itemTransfer, banishBot, banPlayer, demolishAll, setFly, migrateAction,
       get ended() { return false; }, endText: '', next() {},
       destroy() { for (const t of pendingTimers) clearTimeout(t); pendingTimers.clear(); save(true); if (typeof removeEventListener === 'function') removeEventListener('beforeunload', onUnload); },
       // Read-only look at the world, for the 3D view.
