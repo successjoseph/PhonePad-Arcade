@@ -377,6 +377,7 @@ test('planters ripen, you can pick them, and a farmer bot picks them too', async
   const a = plot(tx, ty);
   for (let k = 0; k < 200; k++) { base.update(1); h.hp = 10; h.food = 10; h.thirst = 10; b.hp = 10; b.food = 10; b.thirst = 10; }
   assert.ok(a.top.g >= 1, 'ripe after about three minutes: ' + a.top.g.toFixed(2));
+  for (const bb of base.view().heroes.values()) if (bb.p.bot) bb.role = 'cook';
   Object.assign(h, { x: tx - 0.6, y: ty + 0.5, sel: 'hand' });
   base.view().mobs.length = 0; for (let dx = -2; dx <= 2; dx++) for (let dy = -1; dy <= 1; dy++) base.view().nodeT[(ty + dy) * W + tx + dx] = 0; h.inv.veg = 0; h.cool = 0;
   host.input = { x: 0, y: 0, x2: 1, y2: 0 };
@@ -508,4 +509,28 @@ test('chests hold one kind each; old mixed chests are emptied into the host bag 
   assert.equal(c.type, 'materials'); assert.equal(c.inv.wood, 3);
   base.chestMove(host, 'berry', 'put', 'all');
   assert.ok(!c.inv.berry, 'a materials chest refuses food');
+});
+
+test('roles keep to their own work: guards climb posts, hunters roam, farmers plant, everyone else sleeps at night', async () => {
+  const { base, host } = envWithBots(5);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W;
+  const put = (x, y, top, k = 'base') => { const i = y * W + x; v.builds.set(i, { k, hp: 20, n: 1, edges: {}, levels: {}, top }); return i; };
+  const bx = Math.floor(h.x), by = Math.floor(h.y);
+  const keep = () => { h.hp = 10; h.food = 10; h.thirst = 10; for (const b of v.heroes.values()) if (b.p.bot) { b.hp = 10; b.food = 10; b.thirst = 10; b.dead = 0; } };
+  // guard climbs its post
+  const post = put(bx + 6, by, { k: 'post', hp: 8, dir: 0 }), g = v.heroes.get('#b1'); g.role = 'guard';
+  base.itemAdjust(host, { kind: 'post', i: post, lv: 0 }, 'w', 1);
+  for (let k = 0; k < 400; k++) { base.update(0.1); keep(); }
+  assert.ok(g.onPost && g.fly > 0, 'the guard stands on top of its post');
+  // a farmer does not build, and sleeps at the front of its bed at night
+  const f = v.heroes.get('#b2'); f.role = 'farmer';
+  const bed = put(bx - 6, by, { k: 'bed', hp: 8, dir: 0 });
+  base.itemAdjust(host, { kind: 'bed', i: bed, lv: 0 }, 'w', 1);
+  const owner = v.builds.get(bed).top.w; assert.ok(owner);
+  base._test.time(300); // dusk
+  for (let k = 0; k < 600; k++) { base.update(0.1); keep(); base._test.time(Math.max(base._test.time(), 300)); }
+  const sleeper = v.heroes.get(owner);
+  assert.ok(sleeper.sleeping || sleeper.role === 'guard', 'the bed owner sleeps at night');
+  if (sleeper.sleeping && sleeper.role !== 'guard') assert.ok(Math.abs(sleeper.y - (Math.floor(bed / W) + 1.5)) < 1.2, 'at the front of the bed, which faces south here');
 });

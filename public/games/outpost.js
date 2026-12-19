@@ -377,7 +377,11 @@ GAMES.push({
     const chestTakes = (c, t) => c.type === t || (!c.type && chestFree(c)); // a chest holds one kind of thing; an empty one takes up the first kind put in
     const SHIFTS = ['both', 'day', 'night'], SHIFT_TXT = { both: 'day and night', day: 'day only', night: 'night only' }, RADS = [6, 10, 14];
     const pieceOf = (s, kind) => { const b = builds.get(s.i), ld = s.lv ? b?.levels?.[s.lv] : b; return ld?.top?.k === kind ? ld.top : ld?.k === kind ? ld : null; };
-    const items = (kind) => stations(kind).map((s) => ({ ...s, kind, pc: pieceOf(s, kind) })).filter((s) => s.pc);
+    let itemC = null; // one scan of the buildings per tick is shared by every bot
+    const items = (kind) => {
+      if (!itemC || itemC.t !== time || itemC.rev !== buildRev || itemC.size !== builds.size) itemC = { t: time, rev: buildRev, size: builds.size, by: {} };
+      return itemC.by[kind] || (itemC.by[kind] = stations(kind).map((s) => ({ ...s, kind, pc: pieceOf(s, kind) })).filter((s) => s.pc));
+    };
     const nameOf = (s) => s.pc.name || `${ITEM_KINDS[s.kind][1]} ${items(s.kind).findIndex((o) => o.i === s.i && o.lv === s.lv) + 1}`;
     const shiftNow = () => (isNight() ? 'night' : 'day');
     const onShift = (pc) => !pc.sh || pc.sh === 'both' || pc.sh === shiftNow();
@@ -581,6 +585,7 @@ GAMES.push({
     }
     function die(e) {
       e.hp = 0; e.dead = e.p.bot ? 8 : 6;
+      if (e.p.bot) { e.onPost = false; e.fly = 0; }
       if (!e.p.bot) {
         const inv = Object.fromEntries(Object.entries(e.inv).filter(([, n]) => n > 0));
         if (Object.keys(inv).length) { const at = freeNear(e.x, e.y); bags.push({ x: +at.x.toFixed(2), y: +at.y.toFixed(2), inv, owner: e.p.label }); }
@@ -639,6 +644,7 @@ GAMES.push({
 
     // Half of what bots collect goes to the host, half into the bots' own stock (which they build with).
     function share(e, got, list) {
+      if (e.role === 'hunter' && !e.banished) { for (const [k, n] of got) stock[k] = Math.min(botCap(), (stock[k] || 0) + n); return; } // a hunter's catch goes to the clan, ready for the chest
       const lck = clan[e.key]?.attr?.lck || 0; if (lck && Math.random() < lck * 0.04) got = got.map(([k, n]) => [k, n * 2]); // luck: a double haul now and then
       if (e.banished) { for (const [k, n] of got) give(e, k, n); return; } // a camp bot keeps what it finds
       const to = botOwner(e, list);
@@ -828,6 +834,36 @@ GAMES.push({
       top.g = 0; e.cool = 0.5; e.swing = 0.18; buildRev++; fieldIn = 0;
       if (e.p.bot) share(e, got, list); else for (const [k, n] of got) give(e, k, n);
       float((i % W) + 0.5, Math.floor(i / W) + 0.2, got.map(([k, n]) => `+${n} ${ITEMS[k].icon}`).join(' '), '#d6ffe9');
+    }
+    function plantMore(e, lead, walkTo, hold) { // a farmer lays a foundation and a planter next to its farm, then tends it
+      if (e.plantCool > time) return false;
+      const mine = items('plot').filter((q) => !q.lv && (!plotW(q) || plotW(q) === e.key) && dist(q, lead) < 40).sort((a, b) => dist(a, e) - dist(b, e));
+      if (!mine.length) return false;
+      const farmTiles = farmOf(mine[0]); if (farmTiles.length >= 8) return false;
+      const spot = (() => {
+        for (const q of farmTiles) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const x = (q.i % W) + dx, y = Math.floor(q.i / W) + dy; if (!inMap(x, y)) continue;
+          const i = idx(x, y), b = builds.get(i);
+          if (b && b.k === 'base' && !b.top && !b.levels?.[1]) return { i, base: false };
+          if (!b && !nodeT[i] && terrain[i] !== WATER && clearOf(i)) return { i, base: true };
+        }
+        return null;
+      })();
+      if (!spot) { e.plantCool = time + 30; return false; }
+      const need = { ...BUILD.plot.cost }; if (spot.base) for (const [m, n] of Object.entries(BUILD.base.cost)) need[m] = (need[m] || 0) + n;
+      if (!Object.entries(need).every(([m, n]) => (stock[m] || 0) >= n)) { e.plantCool = time + 20; return false; }
+      const c = centreOf(spot.i);
+      if (dist(e, c) < 2.3 && dist(e, c) > 0.85) {
+        e.aim = Math.atan2(c.y - e.y, c.x - e.x); hold();
+        if (e.cool > 0) return true;
+        for (const [m, n] of Object.entries(need)) stock[m] -= n;
+        if (spot.base) addPiece(spot.i, 'base', undefined, false, 0, 0);
+        if (addPiece(spot.i, 'plot', undefined, false, 0, 0)) { float(c.x, c.y - 0.5, `${e.p.label} planted 🌱`, '#d6ffe9'); e.plantCool = time + 15; }
+        e.cool = 1.2; e.swing = 0.18; return true;
+      }
+      const found = search(e, (i) => { const dd = dist(centreOf(i), c); return dd < 2.1 && dd > 0.9 ? i : null; }, 2500);
+      if (found) { walkTo(found.step); return true; }
+      e.plantCool = time + 20; return false;
     }
     function farm(e, lead, walkTo, hold, list) { // farmers pick ripe planters
       if (e.role !== 'farmer') return false;
@@ -1327,6 +1363,8 @@ GAMES.push({
     const others = (e) => [...heroes.values()].filter((o) => o !== e && o.p.bot);
     const botCap = () => Infinity; // the bots can store any amount
     const roomFor = (n) => GIVES[nodeT[n]].some((k) => (stock[k] || 0) < botCap());
+    const climb = (e, s) => { e.onPost = true; e.fly = 2; e.x = s.x; e.y = s.y; e.holdUntil = time + 1.2; }; // a guard climbs up and watches from the top
+    const descend = (e) => { if (!e.onPost) return; e.onPost = false; e.fly = 0; Object.assign(e, freeNear(e.x, e.y)); };
     function botThink(e, list) {
       const inp = { x: 0, y: 0, x2: 0, y2: 0 };
       e.p.input = inp; e.goal = null;
@@ -1336,10 +1374,12 @@ GAMES.push({
       const who = e.follow ? humansOf(list).find((h) => h.key === e.follow) : null, following = !!who;
       const nearH = humansOf(list).filter((h) => h.dead <= 0).sort((a, b) => dist(a, e) - dist(b, e))[0];
       const lead = who || (e.homed ? e.home : (nearH || e.home)); // a bot with nothing to do stays with whoever is nearest
-      if (e.stay) { e.holdUntil = time + 1.2; e.job = null; return; } // told to wait here
+      if (e.stay) { descend(e); e.holdUntil = time + 1.2; e.job = null; return; } // told to wait here
+      if (e.onPost && !onDuty(e)) descend(e);
       if (following && dist(e, lead) > (e.hunting ? 60 : 48)) { Object.assign(e, freeNear(lead.x + Kit.rand(-2, 2), lead.y + Kit.rand(-2, 2))); e.job = null; return; }
       const hold = () => { e.holdUntil = time + 1.2; }; // busy at a bed, chest or work spot: don't get pushed away
       const walkTo = (step, stepLv) => {
+        descend(e);
         if (stepLv !== undefined && stepLv !== (e.lv || 0) && step === tileOf(e)) { e.lv = stepLv; e.stairCool = 0.55; }
         e.goal = centreOf(step);
       };
@@ -1359,13 +1399,14 @@ GAMES.push({
         return;
       }
       // 1. Fight anything dangerous.
-      const myPost = postNow(e), threatRange = onDuty(e) ? 12 : 7;
+      const myPost = postNow(e), fighter = e.role === 'guard' || e.role === 'hunter', threatRange = onDuty(e) ? 12 : 7;
       const desperate = e.food < 2 || (e.thirst ?? MAXTHIRST) < 2, close = (m) => dist(m, e) - m.r < 2.5;
-      const threats = mobs.filter((m) => m.kind !== 'deer' && (dist(m, e) < threatRange || dist(m, lead) < 6 || (myPost && dist(m, myPost) < (myPost.pc.rad || 10) + (myPost.pc.tier === 2 ? 4 : 0))) && (close(m) || (!desperate && !(e.fightSkip > time))));
+      const threats = mobs.filter((m) => m.kind !== 'deer' && (!fighter ? close(m) : (dist(m, e) < threatRange || dist(m, lead) < 6 || (myPost && dist(m, myPost) < (myPost.pc.rad || 10) + (myPost.pc.tier === 2 ? 4 : 0))) && (close(m) || (!desperate && !(e.fightSkip > time)))));
       if (threats.length) {
         e.sleeping = false;
         const m = threats.reduce((x, y) => (dist(x, e) < dist(y, e) ? x : y));
         e.sel = 'sword'; e.job = null;
+        if (e.role === 'guard') descend(e);
         if (e.role === 'hunter' && dist(m, e) - m.r > 1.6 && dist(m, e) < 9) { face(m); shoot(e, m, list); return; }
         if (dist(m, e) - m.r < 1.2) { face(m); if (e.cool <= 0) swing(e, ITEMS.sword, list); return; }
         const t = tileOf(m), found = search(e, (i) => (i === t || neighbours4(t).includes(i) ? i : null));
@@ -1409,7 +1450,7 @@ GAMES.push({
       if (e.food < 5 && !['cooked', 'berry', 'meat'].some((fk) => (stock[fk] || 0) > 0) && !(e.huntUntil > time) && !(e.huntCool > time)) {
         e.huntCool = time + 60; if (Math.random() < 0.5) e.huntUntil = time + 40;
       }
-      if (e.role === 'hunter' && !hMorn && (stock.meat || 0) + (stock.cooked || 0) < 8 && !(e.huntUntil > time) && !(e.huntCool > time)) { e.huntCool = time + 45; e.huntUntil = time + 40; }
+      if (e.role === 'hunter' && !hMorn && !isNight() && !(e.huntUntil > time) && !(e.huntCool > time)) { e.huntCool = time + 6; e.huntUntil = time + 60; } // hunters hunt from noon until dusk
       if (e.huntUntil > time && hunt(e, list, walkTo, face)) return;
       if (e.role === 'hunter' && (stock.meat || 0) > 0 && depositMeat(e, lead, walkTo, hold)) return;
       if (e.role === 'cook' && cookChest(e, lead, walkTo, hold)) return;
@@ -1418,16 +1459,23 @@ GAMES.push({
         const beds = items('bed').filter((s) => !s.lv);
         let own = beds.find((s) => s.pc.w === e.key);
         if (!own) { // claim the nearest bed nobody owns
-          own = beds.filter((s) => !s.pc.w && dist(s, lead) < 25).sort((a, b) => dist(a, e) - dist(b, e))[0];
+          own = beds.filter((s) => !s.pc.w && dist(s, e) < 80).sort((a, b) => dist(a, e) - dist(b, e))[0];
           if (own) own.pc.w = e.key;
         }
         e.bedI = own ? own.i : null;
-        if (e.bedI != null) {
-          const bs = centreOf(e.bedI);
-          if (dist(bs, e) < 1.5) { e.sleeping = true; hold(); return; }
-          const bi = e.bedI, found = search(e, (i) => (i === bi || neighbours4(bi).includes(i) ? i : null), 1500);
+        if (e.bedI != null) { // go to the front of the bed (the side its foot faces) and sleep there
+          const bi = e.bedI, d = (builds.get(bi)?.top?.dir || 0) & 3, bx = bi % W, by = Math.floor(bi / W);
+          const fx = bx + Math.round(-Math.sin(d * Math.PI / 2)), fy = by + Math.round(Math.cos(d * Math.PI / 2));
+          const front = inMap(fx, fy) && !blockedFor(idx(fx, fy), false) ? idx(fx, fy) : null;
+          if (dist(front != null ? centreOf(front) : centreOf(bi), e) < (front != null ? 0.8 : 1.5)) { e.sleeping = true; hold(); return; }
+          const found = search(e, (i) => (front != null ? (i === front ? i : null) : (i === bi || neighbours4(bi).includes(i) ? i : null)), 3000);
           if (found) { walkTo(found.step); return; }
           e.bedI = null; // can't be reached: try another next time
+        }
+        if (isNight() && !hMorn) { // no bed to go to: wait out the night by a fire, or by the player
+          const fs1 = fires().filter((q) => !q.lv).sort((a, b) => dist(a, e) - dist(b, e))[0], shelter = fs1 && dist(fs1, e) < 40 ? fs1 : lead;
+          if (dist(shelter, e) > 2.5) { const f = search(e, (i) => (dist(centreOf(i), shelter) < 2.5 ? i : null), 3000); if (f) { walkTo(f.step); return; } }
+          hold(); e.job = null; return;
         }
       }
       if (e.role === 'guard' && !mineOf(e.key, 'post').length) { const empty = items('post').filter((s) => !s.lv && !s.pc.w && !Object.values(clan).some((c) => (c.posts || []).some((m) => m.i === s.i && m.lv === s.lv))).sort((a, b) => dist(a, e) - dist(b, e))[0]; if (empty) assignTo(empty, e.key); } // a guard with no post takes an empty one
@@ -1437,7 +1485,7 @@ GAMES.push({
         const post = myPost || stations('post').filter((q) => !q.lv && !pieceOf(q, 'post')?.w && dist(q, lead) < 22).sort((a, b) => dist(a, e) - dist(b, e))[0];
         const watch = post || lead; // guards stand at a guard post if there is one, otherwise by you
         if (dist(e, watch) > (post ? 2.4 : 5)) { const found = search(e, (i) => (dist(centreOf(i), watch) < (post ? 2 : 4) ? i : null), 4000); if (found) walkTo(found.step); }
-        else hold();
+        else { if (post && !e.onPost) climb(e, post); hold(); }
         return;
       }
       if ((e.kidUntil || 0) > dayNum()) { // a child plays near home and does no work until it has grown a little
@@ -1454,13 +1502,15 @@ GAMES.push({
         e.returning = false;
       }
       if (farm(e, lead, walkTo, hold, list)) return;
+      if (e.role === 'farmer' && plantMore(e, lead, walkTo, hold)) return;
+      const hasBuilder = Object.values(clan).some((c) => c.role === 'builder' && !c.banished), mayBuild = e.role === 'builder' || !hasBuilder, supplier = mayBuild || e.role === 'lumberjack' || e.role === 'miner';
       // Give up on a job that is going nowhere.
       if (e.job != null && time - e.jobAt > (e.hunting ? 30 : 12)) { e.skip.set(e.job, time + 40); e.job = null; }
       const building = missing().filter((b) => Math.abs(b.x - lead.x) < 13 && Math.abs(b.y - lead.y) < 13)
         .sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y));
       // 3. You're at the house site: put up the next piece the bots can afford.
       const solidPiece = (b) => b.slot === 'tile' || b.k === 'fire';
-      const piece = building.find((b) => !b.wait && affordable(b.k) && (!solidPiece(b) || clearOf(b.i)) && !others(e).some((o) => o.job === b.key) && !(e.skip.get(b.key) > time));
+      const piece = !mayBuild ? null : building.find((b) => !b.wait && affordable(b.k) && (!solidPiece(b) || clearOf(b.i)) && !others(e).some((o) => o.job === b.key) && !(e.skip.get(b.key) > time));
       if (piece) {
         e.hunting = false;
         if (e.job !== piece.key) { e.job = piece.key; e.jobAt = time; }
@@ -1494,7 +1544,7 @@ GAMES.push({
       // 4. Mine whatever is around: first what the house still needs.
       const short = {};
       for (const b of building) for (const [k, n] of Object.entries(BUILD[b.k].cost)) short[k] = (short[k] || 0) + n * (b.n - b.level);
-      for (const k of Object.keys(short)) if ((stock[k] || 0) >= short[k]) delete short[k];
+      for (const k of Object.keys(short)) if ((stock[k] || 0) >= short[k] || !supplier) delete short[k];
       e.hunting = Object.keys(short).length > 0; // something is missing: go and find it, however far
       if (e.hunting) { // first, a chest: bots may take up to 5% of what is in it (at least 1) per visit
         e.chestSkip = e.chestSkip || new Map();
@@ -1535,7 +1585,7 @@ GAMES.push({
         if (e.role === 'lumberjack') return nodeT[n] === TREE;
         if (e.role === 'miner') return nodeT[n] === ROCK || nodeT[n] === ORE;
         if (e.role === 'farmer') return nodeT[n] === BUSH;
-        return true;
+        return e.role === 'builder'; // cooks, guards and hunters don't gather
       };
       const ok = (n, wanted, byRole) => nodeT[n] && roomFor(n) && !taken.has(n) && !(e.skip.get(n) > time) && dist(centreOf(n), lead) < (wanted ? 45 : 13) && (!wanted || GIVES[nodeT[n]].some((k) => short[k])) && (!byRole || roleMatch(n));
       let job = e.job != null && nodeT[e.job] && roomFor(e.job) && dist(centreOf(e.job), lead) < (e.hunting ? 46 : 15) ? e.job : null;
@@ -1549,7 +1599,7 @@ GAMES.push({
       let found = job != null ? search(e, (i) => (neighbours4(job).includes(i) ? job : null), e.hunting ? 7000 : 1400) : null;
       for (const wanted of Object.keys(short).length ? [true, false] : [false]) {
         if (!found) found = search(e, (i) => neighbours4(i).find((n) => ok(n, wanted, true)) ?? null, wanted ? 7000 : 1400);
-        if (!found) found = search(e, (i) => neighbours4(i).find((n) => ok(n, wanted, false)) ?? null, wanted ? 7000 : 1400);
+        if (!found && e.role === 'builder') found = search(e, (i) => neighbours4(i).find((n) => ok(n, wanted, false)) ?? null, wanted ? 7000 : 1400);
       }
       if (found) {
         if (e.job !== found.hit) { e.job = found.hit; e.jobAt = time; }
@@ -1596,7 +1646,7 @@ GAMES.push({
       hitMob(m, BOT_DMG + 1 + Math.floor((clan[e.key]?.attr?.str || 0) / 3), e, list);
     }
     function hunt(e, list, walkTo, face) {
-      const deer = mobs.filter((m) => (m.kind === 'deer' || (e.role === 'hunter' && m.kind === 'wolf')) && dist(m, e) < 30).sort((a, b) => dist(a, e) - dist(b, e))[0];
+      const deer = mobs.filter((m) => (m.kind === 'deer' || (e.role === 'hunter' && m.kind === 'wolf')) && dist(m, e) < (e.role === 'hunter' ? 80 : 30)).sort((a, b) => dist(a, e) - dist(b, e))[0];
       if (!deer) return false;
       e.sel = 'sword';
       if (e.role === 'hunter' && dist(deer, e) - deer.r > 1.6 && dist(deer, e) < 9) { face(deer); shoot(e, deer, list); return true; }
@@ -1622,7 +1672,7 @@ GAMES.push({
     }
     const takesMeat = (c) => chestTakes(c, 'food');
     function depositMeat(e, lead, walkTo, hold) { // hunters bring raw meat to a chest that takes it
-      const cand = new Map(chests().filter(([i, c]) => takesMeat(c) && dist(centreOf(i), lead) < 45));
+      const cand = new Map(chests().filter(([i, c]) => takesMeat(c) && dist(centreOf(i), e) < 90));
       const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
       if (!near) return false;
       if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return true; }
@@ -1766,12 +1816,13 @@ GAMES.push({
         }
         c.pts = c.ptsDays.length;
       }
-      for (const e of list) if (e.p.bot && !e.banished && Math.random() < 0.12) { e.role = Kit.pick(ALL_ROLES); e.job = null; }
     }
     let clanIn = 0;
     function clanTick(list, dt) {
       if ((clanIn -= dt) > 0) return; clanIn = 1;
       reclaimPosts();
+      for (const kind of Object.keys(ITEM_KINDS)) for (const it of items(kind)) { const w = it.pc.w; if (w && (!clan[w] || heroes.get(w)?.banished)) { assignTo(it, null); } }
+      for (const e of list) if (e.p.bot && !e.banished) releaseWrongPosts(e);
       if (Object.keys(hostStash).length) { const hh = list.find((h) => !h.p.bot && h.p.id === hub.hostId); if (hh) { for (const [k, n] of Object.entries(hostStash)) give(hh, k, n); hostStash = {}; hub.tell(hh.p.id, 'Everything from the old chests is now in your bag'); save(); } }
       for (const e of list) if (e.p.bot && e.preg > 0 && !e.banished && (e.preg -= 1) <= 0) { e.preg = 0; giveBirth(e); }
       const deer = mobs.filter((m) => m.kind === 'deer');
