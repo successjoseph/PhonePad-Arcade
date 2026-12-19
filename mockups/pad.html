@@ -91,6 +91,16 @@
   .blk.done img { filter: grayscale(1); }
   .blk.ph { border: 2px dashed var(--accent); background: #7cf0c518; } .blk.ph img { opacity: .5; filter: grayscale(1) brightness(1.4); }
   #cursor { position: absolute; width: 9%; height: 13%; border: 3px solid #ffd166; border-radius: 4px; transform: translate(-50%,-50%); box-shadow: 0 0 10px #ffd166; }
+  #botO { background: #0b0e1f; align-items: stretch; padding: 14px; } .card { display: grid; grid-template-columns: 150px 1fr 190px; gap: 12px; width: 100%; font-size: 12px; }
+  .card h4 { margin: 0 0 6px; font-size: 12px; color: #9aa0c3; font-weight: 600; letter-spacing: .04em; }
+  .who { text-align: center; } .face { width: 56px; height: 76px; margin: 4px auto 6px; border-radius: 8px; background: #3a7ca5; border-top: 20px solid #e8b48a; }
+  .who b { font-size: 15px; display: block; } .who small { color: #9aa0c3; }
+  .meter { height: 7px; background: #222845; border-radius: 4px; margin: 4px 0; overflow: hidden; } .meter i { display: block; height: 100%; }
+  .row2 { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px; border: 2px solid transparent; margin-bottom: 3px; background: #161a30; }
+  .row2.sel { border-color: var(--accent); background: #23305a; } .row2 .k { width: 26px; font-size: 15px; } .row2 .n { width: 32px; color: #9aa0c3; font-weight: 700; }
+  .pips { display: flex; gap: 3px; flex: 1; } .pips u { width: 100%; max-width: 18px; height: 9px; border-radius: 2px; background: #2c3358; text-decoration: none; } .pips u.on { background: #ffd166; } .pips u.new { background: var(--accent); }
+  .row2 .v { margin-left: auto; font-weight: 700; } .free { display: flex; gap: 4px; align-items: center; margin: 6px 0 0 4px; } .free u { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); text-decoration: none; } .free u.off { background: #2c3358; }
+  .perk { background: #161a30; border-radius: 8px; padding: 5px 8px; margin-bottom: 4px; line-height: 1.25; } .tag { display: inline-block; background: #2c3358; border-radius: 6px; padding: 1px 6px; margin: 2px 2px 0 0; }
   .dim { position: absolute; inset: 0; background: #000b; display: none; } .dim.on { display: block; }
 </style>
 </head>
@@ -127,6 +137,7 @@
     <div class="overlay" id="bag"><div class="panelwrap"><div class="tabs" id="tabs"></div><div class="grid" id="bagGrid" style="grid-template-columns:repeat(4,1fr)"></div></div></div>
     <div id="plan"><div id="cursor"></div></div>
     <div class="overlay" id="map"><div style="width:84%;height:80%;background:#2f5d3a;border-radius:10px;position:relative"><div id="mapDot" style="position:absolute;left:50%;top:50%;width:14px;height:14px;border-radius:50%;background:var(--me);border:2px solid #fff"></div></div></div>
+    <div class="overlay" id="botO"><div class="card" id="botCard"></div></div>
     <div class="overlay" id="ordersO"><div class="orders" id="ordersList"></div></div>
     <div class="dim" id="dim"></div>
   </div>
@@ -151,6 +162,40 @@ const RB = { bFly: 'fly', bBag: 'bag', bBuild: 'build', bMap: 'map' }; // round 
 const TABS = ['axe', 'floor_wood', 'stew', 'wood', 'chest'];
 const BAG = ['wood', 'stone', 'fibre', 'berries', 'meat', 'axe', 'pick', 'stew'];
 
+// ---- Bots: attributes, roles and what each role is good at ----
+const ATTR = [['STR', '💪', 'hits harder, carries more'], ['AGI', '🏃', 'moves and shoots better'], ['END', '❤️', 'more health, hungers slower'], ['WIT', '🧠', 'crafts, cooks, builds faster'], ['LCK', '🍀', 'rare finds, double yields']];
+const ROLES = {
+  builder: { ic: '🔨', fit: { WIT: 2, STR: 1 }, perks: ['Fixes and rebuilds anything missing by itself', 'Builds 30% faster, repairs cost 25% less'] },
+  guard: { ic: '🛡️', fit: { STR: 2, END: 1 }, perks: ['Mans the post you give it, patrols if it has none', 'Spear or sword from a safe distance; crafts new armour at a workbench', 'Hungers faster'] },
+  hunter: { ic: '🏹', fit: { AGI: 2, LCK: 1 }, perks: ['Archer: hunts wolves by day, sleeps in the morning, out at noon', 'Defends from the walls on raid nights; leaves raw meat in the chest', 'Hungers faster'] },
+  cook: { ic: '🍲', fit: { WIT: 2, LCK: 1 }, perks: ['Turns raw meat in the chest into cooked', 'Hungers slower; its stew heals everyone more'] },
+  farmer: { ic: '🌾', fit: { WIT: 1, LCK: 2 }, perks: ['Plants and picks planters', 'Crops ripen faster; luck doubles the harvest'] },
+  lumberjack: { ic: '🪓', fit: { STR: 2, END: 1 }, perks: ['Fells trees, replants them', 'Chops 30% faster; trees near it regrow sooner'] },
+  miner: { ic: '⛏️', fit: { STR: 1, END: 2 }, perks: ['Mines stone and iron', 'Extra ore chance; pickaxe lasts longer'] },
+};
+const bot = { name: 'B3', lv: 4, pts: 2, role: 'guard', post: 1, follow: 0, attr: { STR: 5, AGI: 3, END: 4, WIT: 2, LCK: 2 }, parents: ['B1', 'B6'] };
+const FOLLOW = ['🤝 Follows you', '🚶 Own way', '✋ Waits here'];
+const ROWS = ['role', 'STR', 'AGI', 'END', 'WIT', 'LCK', 'post', 'follow'];
+const SAVED = JSON.parse(JSON.stringify(bot.attr));
+const bestFit = () => Object.entries(ROLES).map(([r, d]) => [r, Object.entries(d.fit).reduce((t, [a, w]) => t + bot.attr[a] * w, 0)]).sort((a, b) => b[1] - a[1]);
+function botAdjust(d) {
+  const r = ROWS[S.row];
+  if (r === 'role') { const k = Object.keys(ROLES); bot.role = k[(k.indexOf(bot.role) + d + k.length) % k.length]; }
+  else if (ATTR.some((a) => a[0] === r)) { if (d > 0 && bot.pts > 0) { bot.attr[r]++; bot.pts--; } else if (d < 0 && bot.attr[r] > SAVED[r]) { bot.attr[r]--; bot.pts++; } }
+  else if (r === 'post') bot.post = (bot.post + d + 3) % 3;
+  else if (r === 'follow') bot.follow = (bot.follow + d + 3) % 3;
+}
+function renderBot() {
+  const R = ROLES[bot.role], fit = bestFit(), rank = fit.findIndex((x) => x[0] === bot.role) + 1, tends = ROLES[fit[0][0]].ic;
+  const row = (id, html) => '<div class="row2' + (ROWS[S.row] === id ? ' sel' : '') + '">' + html + '</div>';
+  $('botCard').innerHTML = '<div class="who"><div class="face"></div><b>' + bot.name + ' ' + R.ic + '</b><small>level ' + bot.lv + ' · born of ' + bot.parents.join(' + ') + '</small>' +
+    '<div class="meter"><i style="width:80%;background:#ff5d73"></i></div><div class="meter"><i style="width:55%;background:#ffd166"></i></div><div class="meter"><i style="width:30%;background:#4cc9f0"></i></div><small>tends toward ' + tends + '</small></div>' +
+    '<div>' + row('role', '<span class="k">' + R.ic + '</span><span>Role</span><span class="v">◀ ' + bot.role + ' ▶</span><span class="tag">fit ' + rank + '/7</span>') +
+    ATTR.map(([a, ic]) => row(a, '<span class="k">' + ic + '</span><span class="n">' + a + '</span><span class="pips">' + Array.from({ length: 10 }, (_, i) => '<u class="' + (i < SAVED[a] ? 'on' : i < bot.attr[a] ? 'new' : '') + '"></u>').join('') + '</span><span class="v">' + bot.attr[a] + '</span>')).join('') +
+    '<div class="free">points left ' + Array.from({ length: Math.max(bot.pts, 2) }, (_, i) => '<u class="' + (i < bot.pts ? '' : 'off') + '"></u>').join('') + '</div>' +
+    row('post', '<span class="k">🗼</span><span>Guard post</span><span class="v">◀ post ' + (bot.post + 1) + ' ▶</span>') + row('follow', '<span class="k">🧭</span><span>Free time</span><span class="v">◀ ' + FOLLOW[bot.follow] + ' ▶</span>') + '</div>' +
+    '<div><h4>PERKS</h4>' + R.perks.map((p) => '<div class="perk">' + p + '</div>').join('') + '<h4 style="margin-top:8px">ATTRIBUTES</h4>' + ATTR.map(([a, ic, t]) => '<span class="tag">' + ic + ' ' + t + '</span>').join('') + '</div>';
+}
 const ORDERS = [['🤝', 'follow'], ['📍', 'here'], ['✋', 'wait'], ['🪓', 'role'], ['⛺', 'banish']];
 
 const $ = (id) => document.getElementById(id);
@@ -167,12 +212,12 @@ const tabCells = icoCells($('tabs'), TABS), bagCells = icoCells($('bagGrid'), BA
 
 const orderCells = mk($('ordersList'), ORDERS.map((o) => o[0]));
 
-function setMode(m) { S.mode = m; S.ord = 0; render(); }
+function setMode(m) { S.mode = m; S.ord = 0; S.row = 0; render(); }
 const toggle = (m) => setMode(S.mode === m ? 'play' : m);
 
 function labels() {
   const m = S.mode, held = hotMenu.cur;
-  const a = { play: ['berries', 'meat', 'stew', 'veg'].includes(held) ? 'EAT' : ['hand', 'wood', 'stone', 'fibre'].includes(held) ? 'USE' : 'HIT', bag: 'HOLD', build: built.has(S.by * 10 + S.bx) ? 'REMOVE' : 'PLACE', map: 'ZOOM', ordersO: 'ORDER' }[m];
+  const a = { play: ['berries', 'meat', 'stew', 'veg'].includes(held) ? 'EAT' : ['hand', 'wood', 'stone', 'fibre'].includes(held) ? 'USE' : 'HIT', bag: 'HOLD', build: built.has(S.by * 10 + S.bx) ? 'REMOVE' : 'PLACE', map: 'ZOOM', ordersO: 'ORDER', bot: 'DONE' }[m];
   $('lblA').textContent = a; $('lblB').textContent = m === 'play' ? 'ORDERS' : 'BACK';
   fit($('A')); fit($('B'));
 }
@@ -180,6 +225,7 @@ function fit(btn) { const sp = btn.querySelector('span'); let z = 20; sp.style.f
 
 function render() {
   const m = S.mode;
+  $('botO').classList.toggle('on', m === 'bot'); if (m === 'bot') renderBot();
   for (const id of ['bag', 'map', 'ordersO']) $(id).classList.toggle('on', m === id);
   $('move').classList.toggle('menu', m !== 'play'); phone.classList.toggle('playing', m === 'play');
   menuNow().draw();
@@ -202,11 +248,13 @@ function press(d) { // 0 up, 1 right, 2 down, 3 left
   const m = S.mode;
   if (m === 'bag') { if (d === 0) S.brow = Math.max(0, S.brow - 1); else if (d === 2) S.brow = Math.min(1, S.brow + 1); else S.bi = (S.bi + (d === 1 ? 1 : 3)) % 4; }
   else if (m === 'build') { if (d === 0) S.by = Math.max(0, S.by - 1); else if (d === 2) S.by = Math.min(4, S.by + 1); else S.bx = Math.max(0, Math.min(9, S.bx + (d === 1 ? 1 : -1))); }
+  else if (m === 'bot') { if (d === 0) S.row = Math.max(0, S.row - 1); else if (d === 2) S.row = Math.min(ROWS.length - 1, S.row + 1); else botAdjust(d === 1 ? 1 : -1); }
   else if (m === 'ordersO') S.ord = Math.max(0, Math.min(ORDERS.length - 1, S.ord + (d === 2 ? 1 : d === 0 ? -1 : 0)));
   else if (m === 'map') { const dot = $('mapDot'); dot.style.left = (parseFloat(dot.style.left) + (d === 1 ? 5 : d === 3 ? -5 : 0)) + '%'; dot.style.top = (parseFloat(dot.style.top) + (d === 2 ? 5 : d === 0 ? -5 : 0)) + '%'; }
   render();
 }
 function page(d) { // the little ◀ ▶
+  if (S.mode === 'bot') { botAdjust(d); render(); return; }
   if (S.mode === 'play') hotMenu.next(d);
   else if (S.mode === 'bag') S.tab = (S.tab + d + TABS.length) % TABS.length;
   else if (S.mode === 'build') buildMenu.next(d);
@@ -217,10 +265,10 @@ function act() {
   if (m === 'play') { $('screen').animate([{ filter: 'brightness(1.6)' }, { filter: 'none' }], 120); }
   else if (m === 'build') { const i = S.by * 10 + S.bx; built.has(i) ? built.delete(i) : built.set(i, { p: buildMenu.cur, ph: 1 }); }
   else if (m === 'bag') { hotMenu.set(BAG[S.brow * 4 + S.bi]); setMode('play'); return; }
-  else if (m === 'ordersO') { setMode('play'); return; }
+  else if (m === 'ordersO' || m === 'bot') { setMode('play'); return; }
   render();
 }
-function back() { if ((S.mode === 'play' || S.mode === 'build') && menuNow().back()) return; if (S.mode === 'play') setMode('ordersO'); else setMode('play'); }
+function back() { if ((S.mode === 'play' || S.mode === 'build') && menuNow().back()) return; if (S.mode === 'play') setMode('bot'); else setMode('play'); }
 function strip(id) {
   if (id === 'fly') { S.fly = !S.fly; setMode('play'); }
   else if (id === 'sleep') { S.sleep = !S.sleep; setMode('play'); }
