@@ -433,11 +433,38 @@ GAMES.push({
       let best = null, bd = 1e9;
       for (const kind of Object.keys(ITEM_KINDS)) for (const s of items(kind)) {
         const dx = s.x - e.x, dy = s.y - e.y, d = Math.hypot(dx, dy);
-        if (d > 4.5 || d < 0.2 || s.lv !== (e.lv || 0)) continue;
-        if (d > 0.9 && (dx * Math.cos(yaw) + dy * Math.sin(yaw)) / d < 0.86) continue;
+        if (d > 3.5 || d < 0.2 || s.lv !== (e.lv || 0)) continue;
+        if (d > 0.6 && (dx * Math.cos(yaw) + dy * Math.sin(yaw)) / d < 0.86) continue; // only what you are facing
         if (d < bd) { bd = d; best = { i: s.i, lv: s.lv, kind }; }
       }
       return best;
+    }
+    // Things you work with by pressing USE while facing them: well, fire, cooking station, planter.
+    const TOUCH = { well: 'DRINK', fire: 'COOK', cook: 'COOK', plot: 'WATER' };
+    function stationLooked(e, yaw) {
+      let best = null, bd = 1e9;
+      for (const kind of Object.keys(TOUCH)) for (const s of items(kind)) {
+        const dx = s.x - e.x, dy = s.y - e.y, d = Math.hypot(dx, dy);
+        if (d > 3 || d < 0.2 || s.lv !== (e.lv || 0)) continue;
+        if (d > 0.6 && (dx * Math.cos(yaw) + dy * Math.sin(yaw)) / d < 0.86) continue;
+        if (d < bd) { bd = d; best = { i: s.i, lv: s.lv, kind, pc: s.pc }; }
+      }
+      if (best) best.label = best.kind === 'plot' ? (best.pc.g >= 1 ? 'PICK' : 'WATER') : best.kind === 'well' ? 'DRINK' : 'COOK';
+      return best;
+    }
+    function touch(e, list) { // USE on what you face: drink at a well, cook at a fire or station, water or pick a planter
+      if (mobs.some((m) => m.kind !== 'deer' && dist(m, e) - m.r < 2)) return false;
+      const t = stationLooked(e, e.aim || 0); if (!t) return false;
+      e.cool = 0.6;
+      if (t.kind === 'well') { if ((e.thirst ?? MAXTHIRST) >= MAXTHIRST - 0.5) float(e.x, e.y - 0.7, 'Not thirsty', '#9aa0c3'); else { e.thirst = MAXTHIRST; float(e.x, e.y - 0.7, '💧 Refreshed', '#4cc9f0'); } return true; }
+      if (t.kind === 'plot') {
+        if (t.pc.g >= 1) harvest(e, t.i, list);
+        else if (t.pc.wet > time) float(e.x, e.y - 0.7, 'Already watered', '#9aa0c3');
+        else { t.pc.wet = time + 90; buildRev++; float((t.i % W) + 0.5, Math.floor(t.i / W) + 0.2, '💧', '#4cc9f0'); }
+        return true;
+      }
+      if ((e.inv.meat || 0) <= 0) { float(e.x, e.y - 0.7, 'No raw meat', '#9aa0c3'); return true; }
+      e.inv.meat--; if (!e.inv.meat) delete e.inv.meat; give(e, 'cooked', 1); float(e.x, e.y - 0.7, '🍖 cooked', '#d6ffe9'); return true;
     }
     function itemCard(ref) {
       const s = itemRef(ref); if (!s) return null;
@@ -795,6 +822,7 @@ GAMES.push({
         if (!e.inv[k]) e.sel = 'hand';
         return;
       }
+      if (!e.p.bot && !it.build && !(it.dmg > 3) && touch(e, list)) return;
       if (k === 'hand' && nearWater(e, 1.9) && (e.thirst ?? MAXTHIRST) < MAXTHIRST - 0.5) {
         e.cool = 0.5; e.thirst = MAXTHIRST; float(e.x, e.y - 0.7, '💧 Refreshed', '#4cc9f0'); return;
       }
@@ -865,8 +893,16 @@ GAMES.push({
       if (found) { walkTo(found.step); return true; }
       e.plantCool = time + 20; return false;
     }
-    function farm(e, lead, walkTo, hold, list) { // farmers pick ripe planters
+    function farm(e, lead, walkTo, hold, list) { // farmers pick ripe planters, and water the growing ones
       if (e.role !== 'farmer') return false;
+      if (!items('plot').some((q) => !q.lv && ripe(q.i) && (!plotW(q) || plotW(q) === e.key) && dist(q, lead) < 30)) {
+        const dry = items('plot').filter((q) => !q.lv && q.pc.g < 1 && !(q.pc.wet > time) && (!plotW(q) || plotW(q) === e.key) && dist(q, lead) < 30).sort((a, b) => dist(a, e) - dist(b, e))[0];
+        if (dry) {
+          if (dist(dry, e) < 1.6) { e.aim = Math.atan2(dry.y - e.y, dry.x - e.x); dry.pc.wet = time + 90; buildRev++; float(dry.x, dry.y - 0.4, '💧', '#4cc9f0'); e.cool = 0.6; hold(); return true; }
+          const fw = search(e, (i) => (i !== dry.i && dist(centreOf(i), dry) < 1.3 ? i : null), 3000);
+          if (fw) { walkTo(fw.step); return true; }
+        }
+      }
       const t = items('plot').filter((q) => !q.lv && ripe(q.i) && (!plotW(q) || plotW(q) === e.key) && dist(q, lead) < 30).sort((a, b) => dist(a, e) - dist(b, e))[0];
       if (!t) return false;
       if (dist(t, e) < 1.5) { e.aim = Math.atan2(t.y - e.y, t.x - e.x); if (e.cool <= 0 || e.cool === undefined) harvest(e, t.i, list); hold(); return true; }
@@ -2187,7 +2223,7 @@ GAMES.push({
       if ((plotIn = (plotIn || 0) - dt) <= 0) {
         plotIn = 1;
         const rate = (weather === 'rain' || weather === 'storm' ? 2 : 1) / 180;
-        for (const b of builds.values()) if (b.top?.k === 'plot' && b.top.g < 1) { const was = Math.floor(b.top.g * 3); b.top.g = Math.min(1, b.top.g + rate); if (Math.floor(b.top.g * 3) !== was || b.top.g >= 1) buildRev++; }
+        for (const b of builds.values()) if (b.top?.k === 'plot' && b.top.g < 1) { const was = Math.floor(b.top.g * 3); b.top.g = Math.min(1, b.top.g + (b.top.wet > time ? rate * 2 : rate)); if (Math.floor(b.top.g * 3) !== was || b.top.g >= 1) buildRev++; }
       }
       // Regrowing trees, rocks and bushes.
       if ((regrowIn -= dt) <= 0) {
@@ -2477,7 +2513,7 @@ GAMES.push({
       }
     }
     return {
-      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, chestRefFor, botCard, botAdjust, botOpen: (key) => { if (clan[key]) clan[key].undo = []; }, attrOf: (key) => (clan[key]?.attr ? { ...clan[key].attr, pts: clan[key].ptsDays?.length || 0 } : null), itemLooked, itemCard, itemAdjust, itemTransfer, banishBot, banPlayer, demolishAll, setFly, migrateAction,
+      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, chestRefFor, stationLooked, botCard, botAdjust, botOpen: (key) => { if (clan[key]) clan[key].undo = []; }, attrOf: (key) => (clan[key]?.attr ? { ...clan[key].attr, pts: clan[key].ptsDays?.length || 0 } : null), itemLooked, itemCard, itemAdjust, itemTransfer, banishBot, banPlayer, demolishAll, setFly, migrateAction,
       get ended() { return false; }, endText: '', next() {},
       destroy() { for (const t of pendingTimers) clearTimeout(t); pendingTimers.clear(); save(true); if (typeof removeEventListener === 'function') removeEventListener('beforeunload', onUnload); },
       // Read-only look at the world, for the 3D view.
@@ -2489,7 +2525,7 @@ GAMES.push({
         heroes: [...heroes.values()].map((e) => `${e.p.label}:${e.hp.toFixed(1)}hp ${e.food.toFixed(1)}f ${JSON.stringify(e.inv)} @${e.x.toFixed(1)},${e.y.toFixed(1)}${e.dead > 0 ? ' dead' : ''}`),
         land: terrain ? terrain.filter((t) => t !== WATER).length / (W * H) : 0, snapshot: ready ? snapshot().length : 0,
       }),
-      _test: { craft: (p, n) => onButton(p, 'c' + n), heroes, builds, time: (t) => { if (t !== undefined) time = t; return time; }, onDuty, clan, banned, snapshot, restore, ITEMS, RECIPES },
+      _test: { use, craft: (p, n) => onButton(p, 'c' + n), heroes, builds, time: (t) => { if (t !== undefined) time = t; return time; }, onDuty, clan, banned, snapshot, restore, ITEMS, RECIPES },
     };
   },
 });

@@ -178,11 +178,11 @@ GAMES.push({
       }
       if (s.design) return { t: 'ctx', mode: 'design', primary: { id: 'enter', label: 'PLACE' }, secondary: null };
       const it = v.ITEMS[e.sel] || v.ITEMS.hand;
-      let primary = { id: 'use', label: lookingAtChest(e, e.p) ? 'OPEN' : it.build ? 'BUILD' : it.food ? 'EAT' : it.heal ? 'HEAL' : it.dmg > 1 ? 'ATTACK' : 'USE', icon: it.icon };
+      const stL = base.stationLooked(e, yawOf(e.p));
+      let primary = { id: 'use', label: lookingAtChest(e, e.p) ? 'OPEN' : stL ? stL.label : it.build ? 'BUILD' : it.food ? 'EAT' : it.heal ? 'HEAL' : it.dmg > 1 ? 'ATTACK' : 'USE', icon: it.icon };
       let secondary = null;
-      if (base.chestFor(e.p)) secondary = { id: 'chest', label: 'OPEN' };
       if (targetOf(v, e)) secondary = { id: 'orders', label: 'ORDERS' };
-      else if (base.itemLooked(e, yawOf(e.p))) secondary = { id: 'orders', label: 'OPEN' };
+      else if (base.itemLooked(e, yawOf(e.p)) && !lookingAtChest(e, e.p)) secondary = { id: 'orders', label: 'OPEN' };
       return { t: 'ctx', mode: 'play', primary, secondary };
     }
 

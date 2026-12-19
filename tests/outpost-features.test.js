@@ -534,3 +534,20 @@ test('roles keep to their own work: guards climb posts, hunters roam, farmers pl
   assert.ok(sleeper.sleeping || sleeper.role === 'guard', 'the bed owner sleeps at night');
   if (sleeper.sleeping && sleeper.role !== 'guard') assert.ok(Math.abs(sleeper.y - (Math.floor(bed / W) + 1.5)) < 1.2, 'at the front of the bed, which faces south here');
 });
+
+test('USE on what you face: water a planter, drink at a well, cook at a fire', async () => {
+  const { base } = envWithBots(1);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W, T = base._test;
+  const bx = Math.floor(h.x), by = Math.floor(h.y), list = [...v.heroes.values()];
+  const put = (top) => { v.builds.set(by * W + bx + 2, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top }); return v.builds.get(by * W + bx + 2); };
+  for (let dx = -1; dx <= 3; dx++) v.nodeT[by * W + bx + dx] = 0;
+  v.mobs.length = 0;
+  Object.assign(h, { x: bx + 0.5, y: by + 0.5, aim: 0, sel: 'hand', cool: 0, thirst: 2 }); h.inv.meat = 1;
+  const plot = put({ k: 'plot', hp: 8, dir: 0, g: 0.2 });
+  assert.equal(base.stationLooked(h, 0)?.kind, 'plot');
+  assert.equal(base.stationLooked(h, Math.PI), null, 'facing away: nothing to use');
+  T.use(h, list); assert.ok(plot.top.wet > 0, 'watered');
+  put({ k: 'well', hp: 16, dir: 0 }); h.cool = 0; T.use(h, list); assert.ok(h.thirst >= 9, 'drank');
+  put({ k: 'fire', hp: 8, dir: 0 }); h.cool = 0; T.use(h, list); assert.equal(h.inv.cooked, 1);
+});
