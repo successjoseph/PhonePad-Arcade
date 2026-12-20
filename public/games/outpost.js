@@ -1587,7 +1587,7 @@ GAMES.push({
           if (found) { walkTo(found.step); return; }
           e.bedI = null; // can't be reached: try another next time
         }
-        if (isNight() && !hMorn) { // no bed to go to: huddle by the nearest guard post with a guard assigned, else a fire, else the player
+        if (isNight() && !hMorn && e.role !== 'guard') { // no bed to go to (fighters don't huddle): huddle by the nearest guard post with a guard assigned, else a fire, else the player
           const posts = items('post').filter((q) => !q.lv).sort((a, b) => dist(a, e) - dist(b, e)), gp = posts.find((q) => q.pc.w && heroes.get(q.pc.w)?.dead <= 0 && !heroes.get(q.pc.w)?.banished) || posts[0]; // the nearest manned post, else the nearest post
           const fs1 = fires().filter((q) => !q.lv).sort((a, b) => dist(a, e) - dist(b, e))[0], shelter = gp || (fs1 && dist(fs1, e) < 40 ? fs1 : lead);
           if (dist(shelter, e) > 2.5) { const f = search(e, (i) => (dist(centreOf(i), shelter) < 2.5 ? i : null), 3000); if (f) { walkTo(f.step); return; } }
