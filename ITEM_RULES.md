@@ -45,6 +45,11 @@ One idea runs through everything below: **the state of an item decides what you 
 - Bots store each kind in a chest of that kind and take the full shortfall they need in one trip.
 - Old mixed chests were emptied to the host's bag once.
 
+## 🏛️ Storehouse
+- A big chest over four blocks (menu: furniture). Placing it outlines the foundations and the chest; builders put it up (24 wood, 12 stone).
+- It is a **portal**: it shows everything in all the clan chests on the same island, together. Put in and it goes to a chest that takes that kind (else the storehouse itself); take out and it comes from whichever chests hold it. No type limit.
+- Demolishing any block removes all four.
+
 ## 🍲 Cooking station and 🔥 campfire
 - Anyone can cook raw meat at either with USE.
 - A cook assigned to a station cooks the clan's meat there. No fuel and no stew (not built).

@@ -95,7 +95,7 @@ GAMES.push({
       return out;
     }
     // ---- The shared menu bar: types, each opening a bar of what is in it. The phone and the laptop draw the same tree. ----
-    const BUILD_GROUPS = [['floors', 'base', ['base', 'stonebase', 'floor', 'stairs', 'roof']], ['walls', 'stonewall', ['wall', 'stonewall', 'fence', 'door']], ['furn', 'bed', ['bed', 'chest', 'bench', 'well']], ['stations', 'cook', ['fire', 'cook']], ['homes', 'hut', ['hut', 'farmlounge', 'minelounge', 'post']], ['farm', 'plot', ['plot']]];
+    const BUILD_GROUPS = [['floors', 'base', ['base', 'stonebase', 'floor', 'stairs', 'roof']], ['walls', 'stonewall', ['wall', 'stonewall', 'fence', 'door']], ['furn', 'bed', ['bed', 'chest', 'storehouse', 'bench', 'well']], ['stations', 'cook', ['fire', 'cook']], ['homes', 'hut', ['hut', 'farmlounge', 'minelounge', 'post']], ['farm', 'plot', ['plot']]];
     const groupTree = (groups, have, emoji) => groups.map(([id, icon, keys, em]) => ({ id, icon, ...(emoji ? { e: em } : {}), kids: keys.filter((k) => have.has(k)).map((k) => ({ id: k, n: have.get(k) || undefined, ...(emoji ? { e: emoji[k] } : {}) })) })).filter((g) => g.kids.length);
     function menuOf(v, e, s) {
       if (s.design) { const keys = brushesOf(v).map((b) => b[0]), br = keys[s.brush] || keys[0]; return { tree: groupTree(BUILD_GROUPS, new Map(keys.map((k) => [k, 0]))), cur: br, open: s.mopen }; }
@@ -152,7 +152,7 @@ GAMES.push({
     const worldSide = (s) => (s.side === 4 ? 4 : (s.side + (s.k || 0) + 1) % 4);
     const viewSide = (s, ws) => (((ws - (s.k || 0) - 1) % 4) + 4) % 4;
     const echo = (p, s) => hub.send(p.id, { t: 'mode', menu: 'design', brush: s.brush, side: s.side, lv: s.lv || 0, dir: s.dir || 0 });
-    const lookingAtChest = (e, p) => base.chestFor(p) && base.itemLooked(e, yawOf(p))?.kind === 'chest';
+    const lookingAtChest = (e, p) => base.chestFor(p) && ['chest', 'vault'].includes(base.itemLooked(e, yawOf(p))?.kind);
     function ctxFor(v, e, s) {
       const pieces = brushesOf(v).map(([k, icon, , cat, p]) => ({ k, icon, name: p.name, cat, edge: p.slot === 'edge', dir: !!p.dir }));
       if (v.migrateMode) return { t: 'ctx', migrate: v.migrateMode, count: v.unsupported.length };
@@ -545,6 +545,12 @@ GAMES.push({
         const [bx, bz] = at(0, -0.5); box(bx, L, bz, 0.74, 0.55, 0.08, [0.42, 0.27, 0.15], yaw, 1);
         box(hx, L + 0.3, hz, 0.55, 0.12, 0.25, [0.95, 0.95, 0.95], yaw);
         const [qx, qz] = at(0, 0.18); box(qx, L + 0.3, qz, 0.68, 0.04, 0.5, [0.7, 0.24, 0.3], yaw);
+      }
+      else if (tk === 'vault') { // a big chest over four blocks; its other three blocks are drawn as nothing
+        const cx = X + 0.5, cz = Z + 0.5;
+        box(cx, L, cz, 1.8, 0.8, 1.4, P.chest?.c3 || WOOD, 0, 1); box(cx, L + 0.8, cz, 1.9, 0.22, 1.5, [0.42, 0.27, 0.15], 0, 1);
+        for (const a of [-0.55, 0.55]) box(cx + a, L, cz, 0.12, 1.02, 1.56, [0.3, 0.3, 0.34]);
+        box(cx, L + 0.45, cz + 0.72, 0.22, 0.26, 0.08, [3, 2.6, 1.4]);
       }
       else if (tk === 'chest') {
         box(X, L, Z, 0.72, 0.42, 0.52, P.chest?.c3 || WOOD, yaw, 1); box(X, L + 0.42, Z, 0.76, 0.12, 0.56, [0.42, 0.27, 0.15], yaw, 1);
@@ -1259,7 +1265,7 @@ GAMES.push({
       panel(ctx, px, py, pw, ph, 'rgba(18,21,40,.95)');
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const tw = (pw - 20) / TABS.length;
-      if (s.chestMode) { ctx.fillStyle = '#7cf0c5'; ctx.font = 'bold 15px system-ui'; ctx.fillText(s.chestMode === 'craft' ? '🛠️ Workbench' : '📦 Chest', px + pw / 2, py + 19); }
+      if (s.chestMode) { ctx.fillStyle = '#7cf0c5'; ctx.font = 'bold 15px system-ui'; ctx.fillText(s.chestMode === 'craft' ? '🛠️ Workbench' : base.chestFor(q.e.p)?.virtual ? '🏛️ Storehouse: all clan chests' : '📦 Chest', px + pw / 2, py + 19); }
       else TABS.forEach((t, i) => {
         if (s.tab === i) panel(ctx, px + 10 + i * tw + 2, py + 6, tw - 4, 26, '#34406e');
         if (s.tab === i && s.tabRow) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(px + 10 + i * tw + 2, py + 6, tw - 4, 26); }

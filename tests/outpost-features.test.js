@@ -662,3 +662,27 @@ test('upgrading a post uses what you carry as well as the clan stock', async () 
   base.itemAdjust(host, { kind: 'post', i, lv: 0 }, 'up', 1);
   assert.equal(v.builds.get(i).top.tier, 2); assert.equal(v.builds.get(i + 1).top.inv.wood, 22);
 });
+
+test('storehouse: four blocks, a portal to every chest on the island, any type, demolished whole', async () => {
+  const { base, host } = envWithBots(1);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W, T = base._test;
+  const bx = Math.floor(h.x) + 2, by = Math.floor(h.y) - 1;
+  for (let dy = 0; dy < 4; dy++) for (let dx = -1; dx < 5; dx++) { const i = (by + dy) * W + bx + dx; v.nodeT[i] = 0; }
+  const chest = (x, y, inv, type) => v.builds.set(y * W + x, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top: { k: 'chest', hp: 8, dir: 0, inv, type } });
+  chest(bx + 4, by + 3, { wood: 30 }, 'materials'); chest(bx - 1, by + 3, { meat: 5 }, 'food');
+  // the storehouse as a built piece on four foundations
+  const cells = [[0, 0], [1, 0], [0, 1], [1, 1]];
+  for (const [dx, dy] of cells) v.builds.set((by + dy) * W + bx + dx, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top: { k: dx || dy ? 'vaultpart' : 'vault', hp: 40, dir: 0 } });
+  Object.assign(h, { x: bx - 0.6, y: by + 0.5, aim: 0 });
+  const c = base.chestFor(h.p); assert.ok(c && c.virtual, 'the storehouse is what is next to you');
+  assert.equal(c.inv.wood, 30); assert.equal(c.inv.meat, 5);
+  h.inv.berry = 4; h.inv.stone = 7;
+  base.chestMove(h.p, 'berry', 'put', 10); base.chestMove(h.p, 'stone', 'put', 10);
+  assert.ok(!h.inv.berry && !h.inv.stone, 'put away, whatever the type');
+  base.chestMove(h.p, 'wood', 'take', 100); assert.equal(h.inv.wood, 30, 'taken out of the chest that held it');
+  assert.equal(base.chestFor(h.p).inv.berry, 4);
+  assert.equal(base.stockInfo().chests.stone, 7);
+  base.demolishAt(host, bx + 1, by + 1, 4, 0);
+  assert.ok(![0, 1].some((d) => v.builds.get((by + d) * W + bx)?.top) && !v.builds.get((by + 1) * W + bx + 1).top, 'all four blocks removed together');
+});

@@ -40,6 +40,9 @@ GAMES.push({
       cook:      { icon: '🍲', name: 'Cooking station', use: 'on a base: cook meat and make stew',                 slot: 'top',   hp: 20, solid: true,        cost: { stone: 6, wood: 4 }, cat: 'stations', c2: '#d27a52', c3: [0.62, 0.34, 0.26], dir: true },
       plot:      { icon: '🌱', name: 'Planter',    use: 'on a base: grows vegetables, hit it when ripe',           slot: 'top',   hp: 8,  solid: false,       cost: { wood: 3, fiber: 2 }, cat: 'stations', c2: '#6b4a2b', c3: [0.36, 0.24, 0.14] },
       bench:     { icon: '🛠️', name: 'Workbench',  use: 'on a base: craft gear and building parts',                slot: 'top',   hp: 16, solid: true,        cost: { wood: 6, stone: 2 }, cat: 'stations', c2: '#b07d48', c3: [0.62, 0.42, 0.23], dir: true },
+      storehouse: { icon: '🏛️', name: 'Storehouse', use: 'a big chest on four blocks: opens everything in all the clan chests on the island', slot: 'blueprint', hp: 0, solid: false, cost: {}, cat: 'stations', c2: '#c9a25f', c3: [0.5, 0.33, 0.19] },
+      vault:     { icon: '🏛️', name: 'Storehouse', use: 'the storehouse', slot: 'top', hp: 40, solid: true, cost: { wood: 24, stone: 12 }, cat: 'stations', c2: '#c9a25f', c3: [0.5, 0.33, 0.19] },
+      vaultpart: { icon: '🏛️', name: 'Storehouse', use: 'part of the storehouse', slot: 'top', hp: 40, solid: true, cost: {}, cat: 'stations', c2: '#c9a25f', c3: [0.5, 0.33, 0.19] },
       hut:       { icon: '🛖', name: 'Hut',        use: 'a home for every role: beds, a cooking spot, a well and a guard post. Near water',   slot: 'blueprint', hp: 0, solid: false, cost: {}, cat: 'stations', c2: '#b58a54', c3: [0.5, 0.4, 0.25] },
       farmlounge: { icon: '🧑‍🌾', name: "Farmers' lounge", use: 'beds for farmers. Within 10 blocks of a planter',        slot: 'blueprint', hp: 0, solid: false, cost: {}, cat: 'stations', c2: '#8fbf5a', c3: [0.4, 0.55, 0.25] },
       minelounge: { icon: '⛏️', name: "Miners' lounge", use: 'beds for miners, anywhere',                               slot: 'blueprint', hp: 0, solid: false, cost: {}, cat: 'stations', c2: '#9aa0b0', c3: [0.45, 0.47, 0.52] },
@@ -372,12 +375,12 @@ GAMES.push({
     const nearStation = (e, kind, d) => stations(kind).some((s) => dist(s, e) < d);
     const fires = () => stations('fire');
     // ---- Items you can name and put to work: their state decides what can be done with them ----
-    const ITEM_KINDS = { post: ['🗼', 'Guard post', 'guard'], bed: ['🛏️', 'Bed', null], chest: ['📦', 'Chest', null], cook: ['🍲', 'Cooking station', 'cook'], bench: ['🛠️', 'Workbench', null], plot: ['🌱', 'Planter', 'farmer'] };
+    const ITEM_KINDS = { post: ['🗼', 'Guard post', 'guard'], bed: ['🛏️', 'Bed', null], chest: ['📦', 'Chest', null], vault: ['🏛️', 'Storehouse', null], cook: ['🍲', 'Cooking station', 'cook'], bench: ['🛠️', 'Workbench', null], plot: ['🌱', 'Planter', 'farmer'] };
     const NAME_PRE = ['', 'Gate watch', 'North tower', 'Beach post', 'Back door', 'Lookout', 'Home', 'Kitchen', 'Store', 'Farm'];
     const CHEST_TYPES = ['materials', 'food', 'tools'];
     const typeOf = (k) => (ITEMS[k]?.food || ITEMS[k]?.heal ? 'food' : TOOLS.includes(k) ? 'tools' : 'materials');
     const chestFree = (c) => !Object.values(c.inv || {}).some((n) => n > 0);
-    const chestTakes = (c, t) => c.type === t || (!c.type && chestFree(c)); // a chest holds one kind of thing; an empty one takes up the first kind put in
+    const chestTakes = (c, t) => c.k === 'vault' || c.type === t || (!c.type && chestFree(c)); // a chest holds one kind of thing; an empty one takes up the first kind put in
     const SHIFTS = ['both', 'day', 'night'], SHIFT_TXT = { both: 'day and night', day: 'day only', night: 'night only' }, RADS = [6, 10, 14];
     const pieceOf = (s, kind) => { const b = builds.get(s.i), ld = s.lv ? b?.levels?.[s.lv] : b; return ld?.top?.k === kind ? ld.top : ld?.k === kind ? ld : null; };
     let itemC = null; // one scan of the buildings per tick is shared by every bot
@@ -705,6 +708,7 @@ GAMES.push({
     function aimTile(e, d) { return { x: Math.floor(e.x + Math.cos(e.aim) * d), y: Math.floor(e.y + Math.sin(e.aim) * d) }; }
     // Whole buildings: placing one outlines all its pieces and the builders put them up. The pieces are ordinary pieces.
     const BLUEPRINTS = {
+      storehouse: { w: 2, h: 2, role: null, walls: false, door: [-1, -1], parts: [['vault', 0, 0], ['vaultpart', 1, 0], ['vaultpart', 0, 1], ['vaultpart', 1, 1]] },
       farmlounge: { w: 4, h: 3, role: 'farmer', door: [1, 2], parts: [['bed', 0, 0], ['bed', 1, 0], ['bed', 2, 0], ['chest', 3, 0]] },
       minelounge: { w: 4, h: 3, role: 'miner', door: [1, 2], parts: [['bed', 0, 0], ['bed', 1, 0], ['bed', 2, 0], ['chest', 3, 0]] },
       hut: { w: 5, h: 5, role: null, door: [2, 4], parts: [['cook', 0, 0], ['post', 4, 0], ['well', 4, 1], ['bed', 0, 2], ['bed', 0, 3], ['bed', 1, 3]] },
@@ -714,7 +718,7 @@ GAMES.push({
     function blueprintEntries(k, x0, y0, own) {
       const b = BLUEPRINTS[k], out = [], land = (lx, ly) => terrain[idx(x0 + lx, y0 + ly)] !== WATER;
       for (let ly = 0; ly < b.h; ly++) for (let lx = 0; lx < b.w; lx++) if (land(lx, ly)) out.push([x0 + lx, y0 + ly, 'base', 1, undefined, 0, 0, own]);
-      for (let ly = 0; ly < b.h; ly++) for (let lx = 0; lx < b.w; lx++) if (land(lx, ly)) {
+      if (b.walls !== false) for (let ly = 0; ly < b.h; ly++) for (let lx = 0; lx < b.w; lx++) if (land(lx, ly)) {
         for (const side of [ly === 0 ? 0 : -1, lx === b.w - 1 ? 1 : -1, ly === b.h - 1 ? 2 : -1, lx === 0 ? 3 : -1]) if (side >= 0) out.push([x0 + lx, y0 + ly, side === 2 && lx === b.door[0] && ly === b.door[1] ? 'door' : 'wall', 1, side, 0, 0, own]);
       }
       for (const [pk, lx, ly] of b.parts) if (land(lx, ly)) out.push([x0 + lx, y0 + ly, pk, 1, 4, 0, 2, own]);
@@ -729,7 +733,7 @@ GAMES.push({
         if (terrain[i] !== WATER) landN++;
         if (builds.has(i) || plan.some((q) => q.i === i)) return 'Something is already there';
       }
-      if (landN < b.w * b.h * 0.7) return 'Too much water';
+      if (landN < b.w * b.h * 0.7 || (k === 'storehouse' && landN < 4)) return 'Too much water';
       const cx = x0 + b.w / 2, cy = y0 + b.h / 2;
       if (k === 'farmlounge' && !plan.some((q) => q.k === 'plot' && Math.hypot(q.x + 0.5 - cx, q.y + 0.5 - cy) <= 10)) return 'Needs a planter within 10 blocks';
       if (k === 'hut') {
@@ -744,7 +748,7 @@ GAMES.push({
       if (why) return say(why);
       const b = BLUEPRINTS[k], entries = blueprintEntries(k, x0, y0, p.acct || p.id);
       custom = [...housePlan().map(toArr), ...entries]; replan();
-      lounges.push({ x: x0, y: y0, w: b.w, h: b.h, role: b.role });
+      if (b.parts.some(([pk]) => pk === 'bed')) lounges.push({ x: x0, y: y0, w: b.w, h: b.h, role: b.role });
       for (const h of heroes.values()) h.job = null;
       say(`${BUILD[k].name} outlined. The builders will put it up.`); save();
     }
@@ -1016,9 +1020,18 @@ GAMES.push({
       for (const [k, n] of Object.entries(BUILD[b.k].cost)) { const half = Math.floor((n * mult) / 2); if (half) give(e, k, half); }
     }
     // side 0-3: that edge of a base. 4: its furniture, else the whole tile. Demolishing a stacked wall removes 1 layer at a time.
+      function vaultCells(i) {
+      for (const a of [i, i - 1, i - W, i - W - 1]) { if (builds.get(a)?.top?.k !== 'vault') continue; const cells = [a, a + 1, a + W, a + W + 1]; if (cells.includes(i)) return cells; }
+      return null;
+    }
     function removeAt(e, i, side, lv = 0) {
       const b = builds.get(i);
       if (!b) return null;
+      const vc = lv === 0 && side === 4 && (b.top?.k === 'vault' || b.top?.k === 'vaultpart') ? vaultCells(i) : null;
+      if (vc) {
+        for (const ci of vc) { const t = builds.get(ci)?.top; if (!t) continue; refund(e, t); for (const [k, n] of Object.entries(t.inv || {})) give(e, k, n); delete builds.get(ci).top; unplanWhere((q) => q.i === ci && !q.lv && q.slot === 'top'); }
+        buildRev++; fireDirty = true; fieldIn = 0; return 'Storehouse';
+      }
       const isBase = BUILD[b.k].slot === 'base';
       let name;
       const removeEdgeLayer = (edges, matchFn) => {
@@ -1072,22 +1085,40 @@ GAMES.push({
       if (chestRev !== buildRev) {
         chestRev = buildRev; chestList = [];
         for (const [i, b] of builds) {
-          if (b.top?.k === 'chest') chestList.push([i, b.top, 0]);
-          if (b.levels) for (const [lv, l] of Object.entries(b.levels)) if (l.top?.k === 'chest') chestList.push([i, l.top, +lv]);
+          if (b.top?.k === 'chest' || b.top?.k === 'vault') chestList.push([i, b.top, 0]);
+          if (b.levels) for (const [lv, l] of Object.entries(b.levels)) if (l.top?.k === 'chest' || l.top?.k === 'vault') chestList.push([i, l.top, +lv]);
         }
       }
       return chestList;
     };
+    let islC = null; // which island every land tile is on
+    function islandIds() {
+      if (islC && islC.t === terrain) return islC.ids;
+      const ids = new Int16Array(W * H); let n = 0;
+      for (let st = 0; st < W * H; st++) {
+        if (ids[st] || terrain[st] === WATER) continue;
+        ids[st] = ++n; const q = [st];
+        for (let h = 0; h < q.length; h++) { const i = q[h]; for (const j of neighbours4(i)) if (!ids[j] && terrain[j] !== WATER) { ids[j] = n; q.push(j); } }
+      }
+      islC = { t: terrain, ids }; return ids;
+    }
+    const islandChests = (i) => { const ids = islandIds(); return chests().filter(([ci]) => ids[ci] === ids[i]); };
+    function portalOf(i, vault) { // a storehouse shows everything in all the clan chests on its island
+      const inv = {};
+      for (const [, c] of islandChests(i)) for (const [k, n] of Object.entries(c.inv || {})) if (n > 0) inv[k] = (inv[k] || 0) + n;
+      return { ...vault, inv, virtual: true, vault, vi: i };
+    }
     function chestFor(p) { // the chest next to you, if any
       const e = [...heroes.values()].find((h) => h.p === p);
       if (!e) return null;
-      let best = null, bd = 3.2;
-      for (const [i, c] of chests()) { if (c.open === 'me' && c.ok && c.ok !== e.key && !isHost(e)) continue; const d = Math.hypot((i % W) + 0.5 - e.x, Math.floor(i / W) + 0.5 - e.y); if (d < bd) { bd = d; best = c; } }
-      return best;
+      let best = null, bd = 3.2, bi = 0;
+      for (const [i, c] of chests()) { if (c.open === 'me' && c.ok && c.ok !== e.key && !isHost(e)) continue; const big = c.k === 'vault' ? 1 : 0.5, d = Math.hypot((i % W) + big - e.x, Math.floor(i / W) + big - e.y); if (d < bd) { bd = d; best = c; bi = i; } }
+      return best && best.k === 'vault' ? portalOf(bi, best) : best;
     }
     function chestMove(p, k, dir, qty = 10) {
       const e = [...heroes.values()].find((h) => h.p === p), c = chestFor(p);
       if (!e || !c || !ITEMS[k]) return;
+      if (c.virtual) return portalMove(e, c, k, dir, qty);
       if (dir !== 'put') { const ci = chests().find(([, x]) => x === c)?.[0]; if (ci != null && !canTouch(e, ci)) return; }
       if (dir === 'put') { c.inv = c.inv || {}; if (!chestTakes(c, typeOf(k))) { hub.tell(p.id, `This chest holds ${c.type} only`); return; } }
       const from = dir === 'put' ? e.inv : c.inv, to = dir === 'put' ? c.inv : e.inv;
@@ -1099,9 +1130,24 @@ GAMES.push({
       if (dir === 'put' && !c.type) c.type = typeOf(k);
       e.kitSent = ''; kitIn = 0;
     }
+    function portalMove(e, c, k, dir, qty) { // put: into a chest that takes it (else the storehouse itself); take: out of whichever chests hold it
+      const all = islandChests(c.vi).sort((a, b) => Math.hypot(a[0] % W - c.vi % W, Math.floor(a[0] / W) - Math.floor(c.vi / W)) - Math.hypot(b[0] % W - c.vi % W, Math.floor(b[0] / W) - Math.floor(c.vi / W)));
+      if (dir === 'put') {
+        let amt = qty === 'all' ? (e.inv[k] || 0) : Math.min(+qty || 10, e.inv[k] || 0); if (!amt) return;
+        const to = all.find(([, x]) => x.k !== 'vault' && x.type === typeOf(k))?.[1] || all.find(([, x]) => x.k !== 'vault' && !x.type && chestFree(x))?.[1] || c.vault;
+        to.inv = to.inv || {}; to.inv[k] = (to.inv[k] || 0) + amt; if (to.k !== 'vault' && !to.type) to.type = typeOf(k);
+        e.inv[k] -= amt; if (!e.inv[k]) delete e.inv[k];
+        if (e.sel === k && !e.inv[k]) e.sel = 'hand';
+      } else {
+        let want = qty === 'all' ? Infinity : +qty || 10, got = 0;
+        for (const [, x] of all) { if (want <= 0) break; const t = Math.min(want, x.inv?.[k] || 0); if (t) { x.inv[k] -= t; if (!x.inv[k]) delete x.inv[k]; want -= t; got += t; } }
+        if (got) e.inv[k] = (e.inv[k] || 0) + got;
+      }
+      e.kitSent = ''; kitIn = 0;
+    }
     function chestRefFor(p) {
-      const e = heroOf(p), c = chestFor(p); if (!e || !c) return null;
-      const hit = chests().find(([, x]) => x === c); return hit ? { kind: 'chest', i: hit[0], lv: hit[2] || 0 } : null;
+      const e = heroOf(p), c0 = chestFor(p), c = c0?.virtual ? c0.vault : c0; if (!e || !c) return null;
+      const hit = chests().find(([, x]) => x === c); return hit ? { kind: c.k === 'vault' ? 'vault' : 'chest', i: hit[0], lv: hit[2] || 0 } : null;
     }
     function dismantle(e) {
       const i = facing(e);
