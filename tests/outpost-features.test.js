@@ -587,8 +587,8 @@ test('lounges and huts: placed as outlines, constraints checked, role beds, only
   const v = base.view(), h = v.heroes.get('p1'), W = v.W, H = v.H, bots = [...v.heroes.values()].filter((x) => x.p.bot);
   // find open land
   let ax = 0, ay = 0;
-  outer: for (let y = 8; y < H - 14; y += 3) for (let x = 8; x < W - 14; x += 3) {
-    let ok = true; for (let dy = 0; dy < 6 && ok; dy++) for (let dx = 0; dx < 6; dx++) { if (v.terrain[(y + dy) * W + x + dx] !== 2 || v.builds.has((y + dy) * W + x + dx)) { ok = false; break; } }
+  outer: for (let y = 8; y < H - 16; y += 3) for (let x = 8; x < W - 16; x += 3) {
+    let ok = true; for (let dy = -5; dy < 11 && ok; dy++) for (let dx = -5; dx < 11; dx++) { if (v.terrain[(y + dy) * W + x + dx] === 0 || (dx >= 0 && dy >= 0 && dx < 6 && dy < 6 && (v.terrain[(y + dy) * W + x + dx] !== 2 || v.builds.has((y + dy) * W + x + dx)))) { ok = false; break; } }
     if (ok) { ax = x; ay = y; break outer; }
   }
   assert.ok(ax, 'found land');
@@ -625,4 +625,25 @@ test('beds in a role lounge are for that role; non-builders do not follow the pl
   const f0 = { x: b2.x, y: b2.y };
   for (let k = 0; k < 40; k++) { T.time(100); base.update(0.1); for (const x of [h, b1, b2, b3]) { x.hp = 10; x.food = 10; x.thirst = 10; } v.mobs.length = 0; }
   assert.ok(Math.hypot(b2.x - f0.x, b2.y - f0.y) < 12, 'the farmer did not follow the player');
+});
+
+test('picker keeps moving past a busy bot; demolish takes the floor above first', async () => {
+  const { base, host } = envWithBots(4);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W, bots = [...v.heroes.values()].filter((x) => x.p.bot);
+  const put = (x, y, top) => { const i = y * W + x; v.nodeT[i] = 0; v.builds.set(i, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top }); return i; };
+  const bx = Math.floor(h.x), by = Math.floor(h.y);
+  for (const b of bots) b.role = 'guard';
+  const p1 = put(bx + 3, by, { k: 'post', hp: 8, dir: 0 }), p2 = put(bx + 3, by + 3, { k: 'post', hp: 8, dir: 0 });
+  base.itemAdjust(host, { kind: 'post', i: p2, lv: 0 }, 'w', 1); // someone takes the second post
+  const seen = new Set();
+  for (let k = 0; k < 8; k++) { const r = base.itemAdjust(host, { kind: 'post', i: p1, lv: 0 }, 'w', 1); seen.add(r.conflict?.key || v.builds.get(p1).top.w); }
+  assert.ok(seen.size >= 3, 'the picker visited several bots: ' + seen.size);
+  // floor above
+  const i = by * W + bx - 3; v.nodeT[i] = 0;
+  v.builds.set(i, { k: 'base', hp: 20, n: 1, edges: {}, levels: { 1: { k: 'floor', hp: 16, edges: {} } } });
+  Object.assign(h, { x: bx - 4.0, y: by + 0.5, aim: 0, lv: 0 });
+  const d = v.demoTarget(h); assert.equal(d.lv, 1, 'the floor above, not the foundation');
+  base.demolishAt(host, d.x, d.y, d.side, d.lv);
+  assert.ok(v.builds.get(i) && !v.builds.get(i).levels?.[1], 'foundation stays');
 });

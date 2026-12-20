@@ -470,8 +470,12 @@ GAMES.push({
       if ((e.inv.meat || 0) <= 0) { float(e.x, e.y - 0.7, 'No raw meat', '#9aa0c3'); return true; }
       e.inv.meat--; if (!e.inv.meat) delete e.inv.meat; give(e, 'cooked', 1); float(e.x, e.y - 0.7, '🍖 cooked', '#d6ffe9'); return true;
     }
+    const cardSeen = new Map(); // an item whose card is open is not handed out by the bots meanwhile
+    const pickFrom = new Map(); // the bot the picker last stopped on, so left/right keep moving even when that bot is busy elsewhere
+    const seen = (s) => cardSeen.get(s.i + ':' + s.lv) > time - 3;
     function itemCard(ref) {
       const s = itemRef(ref); if (!s) return null;
+      cardSeen.set(s.i + ':' + s.lv, time);
       const pc = s.pc, kind = ref.kind, ww = kind === 'plot' ? plotW(s) : pc.w, w = ww ? heroes.get(ww) : null, rows = [{ k: 'name', label: 'Name', val: nameOf(s) }];
       const wl = { post: 'Guard / archer', cook: 'Cook', plot: 'Farmer', bed: 'Belongs to' }[kind];
       if (wl) rows.push({ k: 'w', label: wl, val: w ? w.p.label : kind === 'bed' ? 'first come' : 'none' });
@@ -491,7 +495,7 @@ GAMES.push({
     }
     function workerKeys(kind, s) {
       const need = ITEM_KINDS[kind][2];
-      return [null, ...[...heroes.values()].filter((h) => h.p.bot && !h.banished && (!need || h.role === need || (kind === 'post' && s.pc.tier === 2 && h.role === 'hunter'))).sort((a, b) => (+!!mineOf(a.key, kind).length) - (+!!mineOf(b.key, kind).length)).map((h) => h.key)];
+      return [null, ...[...heroes.values()].filter((h) => h.p.bot && !h.banished && (!need || h.role === need || (kind === 'post' && s.pc.tier === 2 && h.role === 'hunter'))).sort((a, b) => (a.key < b.key ? -1 : 1)).map((h) => h.key)]; // a fixed order, so left/right always reach every bot
     }
     const canEdit = (p, s) => { const e = heroOf(p), own = builds.get(s.i)?.own; return !!e && (!own || own === e.key || isHost(e)); };
     function itemAdjust(p, ref, row, d) { // returns { conflict } if the choice needs TRANSFER HERE; otherwise it is saved at once
@@ -515,7 +519,8 @@ GAMES.push({
         if (clash) { hub.tell(p.id, `${heroes.get(pc.w).p.label} is also on ${nameOf(clash)} then`); return {}; }
         pc.sh = nx;
       } else if (row === 'w') {
-        const keys = workerKeys(kind, s), key = cyc(keys, (kind === 'plot' ? plotW(s) : pc.w) || null, d);
+        const keys = workerKeys(kind, s), pf = pickFrom.get(p.id + ':' + s.i + ':' + s.lv), from = pf && pf.t > time - 10 ? pf.key : ((kind === 'plot' ? plotW(s) : pc.w) || null), key = cyc(keys, from, d);
+        pickFrom.set(p.id + ':' + s.i + ':' + s.lv, { key, t: time });
         if (key) {
           const clash = busyAt(key, pc, kind === 'bed' ? 'both' : pc.sh || 'both', groupOf(kind));
           if (clash) return { conflict: { key, label: heroes.get(key).p.label, at: nameOf(clash), when: SHIFT_TXT[clash.pc.sh || 'both'] } };
@@ -689,8 +694,8 @@ GAMES.push({
     function aimTile(e, d) { return { x: Math.floor(e.x + Math.cos(e.aim) * d), y: Math.floor(e.y + Math.sin(e.aim) * d) }; }
     // Whole buildings: placing one outlines all its pieces and the builders put them up. The pieces are ordinary pieces.
     const BLUEPRINTS = {
-      farmlounge: { w: 4, h: 3, role: 'farmer', door: [1, 2], parts: [['bed', 0, 0], ['bed', 1, 0], ['chest', 3, 0]] },
-      minelounge: { w: 4, h: 3, role: 'miner', door: [1, 2], parts: [['bed', 0, 0], ['bed', 1, 0], ['chest', 3, 0]] },
+      farmlounge: { w: 4, h: 3, role: 'farmer', door: [1, 2], parts: [['bed', 0, 0], ['bed', 1, 0], ['bed', 2, 0], ['chest', 3, 0]] },
+      minelounge: { w: 4, h: 3, role: 'miner', door: [1, 2], parts: [['bed', 0, 0], ['bed', 1, 0], ['bed', 2, 0], ['chest', 3, 0]] },
       hut: { w: 5, h: 5, role: null, door: [2, 4], parts: [['cook', 0, 0], ['post', 4, 0], ['well', 4, 1], ['bed', 0, 2], ['bed', 0, 3], ['bed', 1, 3]] },
     };
     let lounges = []; // where the role buildings stand: their beds belong to that role
@@ -1189,6 +1194,8 @@ GAMES.push({
       if (edge) return { x: t.x, y: t.y, k: edge.k, slot: 'edge', side, lv, level: Math.max(0, (edge.n || 1) - 1), ok: false, built: !!ld?.edges?.[side] };
       const top = ld?.top || ph((q) => q.slot === 'top');
       if (top) return { x: t.x, y: t.y, k: top.k, slot: 'top', side: 4, lv, level: 0, ok: false, built: !!ld?.top };
+      const upper = lv === 0 && b?.levels ? Object.keys(b.levels).map(Number).sort((a, c) => c - a)[0] : 0;
+      if (upper) return { x: t.x, y: t.y, k: b.levels[upper].k, slot: 'top', side: 4, lv: upper, level: 0, ok: false, built: true }; // a floor above: take that first, not the foundation under it
       const whole = lv === 0 ? b : ld; if (whole) return { x: t.x, y: t.y, k: whole.k, slot: 'top', side: 4, lv, level: 0, ok: false, built: true };
       return null;
     }
@@ -1574,9 +1581,9 @@ GAMES.push({
         const beds = items('bed').filter((s) => !s.lv);
         let own = beds.find((s) => s.pc.w === e.key);
         if (!own) { // claim the nearest bed nobody owns
-          own = beds.filter((s) => !s.pc.w && dist(s, e) < 80 && (!roleOfBed(s) || roleOfBed(s) === e.role)).sort((a, b) => dist(a, e) - dist(b, e))[0];
+          own = beds.filter((s) => !s.pc.w && dist(s, e) < 80 && (!roleOfBed(s) || roleOfBed(s) === e.role) && !seen(s)).sort((a, b) => (roleOfBed(a) ? 0 : 1) - (roleOfBed(b) ? 0 : 1) || dist(a, e) - dist(b, e))[0]; // a bed in your own role's lounge comes first
           if (own) own.pc.w = e.key;
-        }
+        } else if (!roleOfBed(own) && e.role !== 'guard') { const lb = beds.find((s) => !s.pc.w && roleOfBed(s) === e.role && !seen(s)); if (lb) { own.pc.w = null; own = lb; own.pc.w = e.key; } } // move into the lounge when it has a free bed
         e.bedI = own ? own.i : null;
         if (e.bedI != null) { // go to the front of the bed (the side its foot faces) and sleep there
           const bi = e.bedI, d = (builds.get(bi)?.top?.dir || 0) & 3, bx = bi % W, by = Math.floor(bi / W);
@@ -1591,10 +1598,10 @@ GAMES.push({
           const posts = items('post').filter((q) => !q.lv).sort((a, b) => dist(a, e) - dist(b, e)), gp = posts.find((q) => q.pc.w && heroes.get(q.pc.w)?.dead <= 0 && !heroes.get(q.pc.w)?.banished) || posts[0]; // the nearest manned post, else the nearest post
           const fs1 = fires().filter((q) => !q.lv).sort((a, b) => dist(a, e) - dist(b, e))[0], shelter = gp || (fs1 && dist(fs1, e) < 40 ? fs1 : lead);
           if (dist(shelter, e) > 2.5) { const f = search(e, (i) => (dist(centreOf(i), shelter) < 2.5 ? i : null), 3000); if (f) { walkTo(f.step); return; } }
-          hold(); e.job = null; return;
+          hold(); e.job = null; if (dist(shelter, e) <= 2.5) e.sleeping = true; return;
         }
       }
-      if (e.role === 'guard' && !mineOf(e.key, 'post').length) { const empty = items('post').filter((s) => !s.lv && !s.pc.w && !Object.values(clan).some((c) => (c.posts || []).some((m) => m.i === s.i && m.lv === s.lv))).sort((a, b) => dist(a, e) - dist(b, e))[0]; if (empty) assignTo(empty, e.key); } // a guard with no post takes an empty one
+      if (e.role === 'guard' && !mineOf(e.key, 'post').length) { const empty = items('post').filter((s) => !s.lv && !s.pc.w && !seen(s) && !Object.values(clan).some((c) => (c.posts || []).some((m) => m.i === s.i && m.lv === s.lv))).sort((a, b) => dist(a, e) - dist(b, e))[0]; if (empty) assignTo(empty, e.key); } // a guard with no post takes an empty one
       if (e.role === 'guard' && armourCare(e, walkTo, hold)) return;
       // Guards on duty stand watch near the player instead of working. Guards swap day and night shifts each day.
       if (onDuty(e)) {
