@@ -987,6 +987,7 @@ GAMES.push({
       const g = !(s.design && s.demo) && e.dead <= 0 && !s.bag && v.ITEMS[e.sel]?.build ? v.ghost(e) : null;
       if (dt) outline(ctx, v, q, dt);
       else if (g) outline(ctx, v, q, g);
+      if (g && !g.ok && g.why && s.design) { ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'center'; const tw = ctx.measureText(g.why).width + 24, ty = q.y + q.h * 0.62; ctx.fillStyle = 'rgba(13,15,28,.8)'; ctx.fillRect(q.x + q.w / 2 - tw / 2, ty - 18, tw, 28); ctx.fillStyle = '#ff9aa8'; ctx.fillText(g.why, q.x + q.w / 2, ty + 1); } // why it can't go here
       else if (e.dead <= 0 && !s.bag && !s.design && !e.fly) {
         const tx = e.x + Math.cos(e.aim) * 1.8, ty = e.y + Math.sin(e.aim) * 1.8, at = project(q, tx, height(v, tx, ty) + 1, ty);
         if (at) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(at.x, at.y, 7, 0, Kit.TAU); ctx.stroke(); }
