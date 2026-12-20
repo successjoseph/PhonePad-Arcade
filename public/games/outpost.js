@@ -338,6 +338,8 @@ GAMES.push({
       return null;
     }
     const wallBetween = (a, b, lv = 0) => !!edgeBetween(a, b, false, lv); // a thin wall between two neighbouring tiles (doors are open to players)
+    const usable = (e, st) => reachN(st.i).includes(tileOf(e)); // you are next to it with no wall between
+    const reachN = (i) => neighbours4(i).filter((n) => !wallBetween(i, n)); // the tiles you can use something from: a wall between does not count
     const blockedAt = (x, y, creature, lv = 0) => !inMap(Math.floor(x), Math.floor(y)) || blockedFor(idx(Math.floor(x), Math.floor(y)), creature, lv);
     function boxBlocked(x, y, r, creature, lv = 0) {
       for (let ty = Math.floor(y - r); ty <= Math.floor(y + r); ty++)
@@ -717,7 +719,7 @@ GAMES.push({
     const roleOfBed = (s) => lounges.find((l) => s.x >= l.x && s.x < l.x + l.w && s.y >= l.y && s.y < l.y + l.h)?.role || null;
     function blueprintEntries(k, x0, y0, own) {
       const b = BLUEPRINTS[k], out = [], land = (lx, ly) => terrain[idx(x0 + lx, y0 + ly)] !== WATER;
-      for (let ly = 0; ly < b.h; ly++) for (let lx = 0; lx < b.w; lx++) if (land(lx, ly)) out.push([x0 + lx, y0 + ly, 'base', 1, undefined, 0, 0, own]);
+      for (let ly = 0; ly < b.h; ly++) for (let lx = 0; lx < b.w; lx++) if (land(lx, ly) && k !== 'storehouse') out.push([x0 + lx, y0 + ly, 'base', 1, undefined, 0, 0, own]);
       if (b.walls !== false) for (let ly = 0; ly < b.h; ly++) for (let lx = 0; lx < b.w; lx++) if (land(lx, ly)) {
         for (const side of [ly === 0 ? 0 : -1, lx === b.w - 1 ? 1 : -1, ly === b.h - 1 ? 2 : -1, lx === 0 ? 3 : -1]) if (side >= 0) out.push([x0 + lx, y0 + ly, side === 2 && lx === b.door[0] && ly === b.door[1] ? 'door' : 'wall', 1, side, 0, 0, own]);
       }
@@ -727,6 +729,14 @@ GAMES.push({
     function blueprintWhy(k, x0, y0) {
       const b = BLUEPRINTS[k], plan = housePlan();
       if (!inMap(x0, y0) || !inMap(x0 + b.w - 1, y0 + b.h - 1)) return 'It must fit on the island';
+      if (k === 'storehouse') { // like a chest: it stands on foundations, all four blocks of it
+        for (let ly = 0; ly < 2; ly++) for (let lx = 0; lx < 2; lx++) {
+          const i = idx(x0 + lx, y0 + ly);
+          if (!isBaseAt(i) && !plan.some((q) => q.i === i && q.slot === 'base')) return 'Needs a foundation under all four blocks';
+          if (builds.get(i)?.top || plan.some((q) => q.i === i && !q.lv && q.slot === 'top')) return 'Something is already there';
+        }
+        return '';
+      }
       let landN = 0;
       for (let ly = 0; ly < b.h; ly++) for (let lx = 0; lx < b.w; lx++) {
         const i = idx(x0 + lx, y0 + ly);
@@ -1588,7 +1598,7 @@ GAMES.push({
         if (e.role === 'guard') descend(e);
         if (e.role === 'hunter' && dist(m, e) - m.r > 1.6 && dist(m, e) < 9) { face(m); shoot(e, m, list); return; }
         if (dist(m, e) - m.r < 1.2) { face(m); if (e.cool <= 0) swing(e, ITEMS.sword, list); return; }
-        const t = tileOf(m), found = search(e, (i) => (i === t || neighbours4(t).includes(i) ? i : null));
+        const t = tileOf(m), found = search(e, (i) => (i === t || reachN(t).includes(i) ? i : null));
         if (found) walkTo(found.step); else e.fightSkip = time + 8; // can't get to it: carry on with other things
         return;
       }
@@ -1605,11 +1615,11 @@ GAMES.push({
             return;
           }
         }
-        const foodChest = search(e, (i) => neighbours4(i).find((n) => {
+        const foodChest = search(e, (i) => reachN(i).find((n) => {
           const c = builds.get(n)?.top; return c?.k === 'chest' && ['cooked', 'berry', 'meat'].some((fk) => (c.inv[fk] || 0) > 0);
         }) ?? null, 1500);
         if (foodChest) {
-          if (!neighbours4(foodChest.hit).includes(tileOf(e))) { walkTo(foodChest.step); return; }
+          if (!reachN(foodChest.hit).includes(tileOf(e))) { walkTo(foodChest.step); return; }
           hold(); const c = builds.get(foodChest.hit).top;
           for (const fk of ['cooked', 'berry', 'meat']) if ((c.inv[fk] || 0) > 0) {
             c.inv[fk]--; if (!c.inv[fk]) delete c.inv[fk];
@@ -1620,8 +1630,8 @@ GAMES.push({
         }
       }
       if ((e.thirst ?? MAXTHIRST) < 4) {
-        if (nearWater(e, 1.9)) { hold(); e.thirst = MAXTHIRST; float(e.x, e.y - 0.6, '💧', '#4cc9f0'); return; }
-        const waterSpot = search(e, (i) => neighbours4(i).some((n) => terrain[n] === WATER || builds.get(n)?.top?.k === 'well') ? i : null, 2500);
+        if (reachN(tileOf(e)).some((n) => terrain[n] === WATER || builds.get(n)?.top?.k === 'well')) { hold(); e.thirst = MAXTHIRST; float(e.x, e.y - 0.6, '💧', '#4cc9f0'); return; }
+        const waterSpot = search(e, (i) => reachN(i).some((n) => terrain[n] === WATER || builds.get(n)?.top?.k === 'well') ? i : null, 2500);
         if (waterSpot) { walkTo(waterSpot.step); return; }
       }
       if (!isNight()) e.bedI = null;
@@ -1646,8 +1656,8 @@ GAMES.push({
           const bi = e.bedI, d = (builds.get(bi)?.top?.dir || 0) & 3, bx = bi % W, by = Math.floor(bi / W);
           const fx = bx + Math.round(-Math.sin(d * Math.PI / 2)), fy = by + Math.round(Math.cos(d * Math.PI / 2));
           const front = inMap(fx, fy) && !blockedFor(idx(fx, fy), false) ? idx(fx, fy) : null;
-          if (dist(front != null ? centreOf(front) : centreOf(bi), e) < (front != null ? 0.8 : 1.5)) { e.sleeping = true; hold(); return; }
-          const found = search(e, (i) => (front != null ? (i === front ? i : null) : (i === bi || neighbours4(bi).includes(i) ? i : null)), 3000);
+          if (front != null ? tileOf(e) === front : (tileOf(e) === bi || reachN(bi).includes(tileOf(e)))) { e.sleeping = true; hold(); return; }
+          const found = search(e, (i) => (front != null ? (i === front ? i : null) : (i === bi || reachN(bi).includes(i) ? i : null)), 3000);
           if (found) { walkTo(found.step); return; }
           e.bedI = null; // can't be reached: try another next time
         }
@@ -1747,9 +1757,9 @@ GAMES.push({
       if (e.hunting) { // first, a chest: take the whole batch's shortfall in one trip
         e.chestSkip = e.chestSkip || new Map();
         const cand = new Map(chests().filter(([i, c]) => !(e.chestSkip.get(i) > time) && Object.keys(short).some((k) => (c.inv?.[k] || 0) > 0) && dist(centreOf(i), lead) < 45));
-        const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
+        const near = cand.size ? search(e, (i) => reachN(i).find((n) => cand.has(n)) ?? null, 2500) : null;
         if (near) {
-          if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return; }
+          if (!reachN(near.hit).includes(tileOf(e))) { walkTo(near.step); return; }
           hold(); const c = cand.get(near.hit); let took = '';
           for (const k of Object.keys(short)) {
             const have = c.inv[k] || 0, n = Math.min(short[k] - (stock[k] || 0), have); // the whole shortfall in one trip
@@ -1767,9 +1777,9 @@ GAMES.push({
         for (const t of CHEST_TYPES) { // each chest holds one kind of thing: take each kind to a chest of that kind
           const mine = surplus.filter(([k]) => typeOf(k) === t); if (!mine.length) continue;
           const cand = new Map(chests().filter(([i, c]) => chestTakes(c, t) && dist(centreOf(i), lead) < 45));
-          const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
+          const near = cand.size ? search(e, (i) => reachN(i).find((n) => cand.has(n)) ?? null, 2500) : null;
           if (!near) continue;
-          if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return; }
+          if (!reachN(near.hit).includes(tileOf(e))) { walkTo(near.step); return; }
           hold(); const c = cand.get(near.hit); c.inv = c.inv || {}; c.type = t; let put = '';
           for (const [k, n] of mine) { c.inv[k] = (c.inv[k] || 0) + n; stock[k] -= n; if (!stock[k]) delete stock[k]; put += `${n}${ITEMS[k].icon} `; }
           e.chestPutSkip = time + 20; e.swing = 0.18;
@@ -1787,22 +1797,22 @@ GAMES.push({
       };
       const ok = (n, wanted, byRole) => nodeT[n] && roomFor(n) && !taken.has(n) && !(e.skip.get(n) > time) && dist(centreOf(n), lead) < (wanted ? 45 : 13) && (!wanted || GIVES[nodeT[n]].some((k) => short[k])) && (!byRole || roleMatch(n));
       let job = e.job != null && nodeT[e.job] && roomFor(e.job) && dist(centreOf(e.job), lead) < (e.hunting ? 46 : 15) ? e.job : null;
-      if (job != null && neighbours4(job).includes(tileOf(e))) {
+      if (job != null && reachN(job).includes(tileOf(e))) {
         const type = nodeT[job];
         e.sel = toolFor(type); face(centreOf(job));
         hold();
         if (e.cool <= 0) { e.cool = (0.55 + BOT_SLOW) * (e.role === 'lumberjack' || e.role === 'miner' ? 0.7 : 1); e.swing = 0.18; e.jobAt = time; gather(e, job, ITEMS[e.sel], list); if (!nodeT[job]) e.job = null; }
         return;
       }
-      let found = job != null ? search(e, (i) => (neighbours4(job).includes(i) ? job : null), e.hunting ? 7000 : 1400) : null;
+      let found = job != null ? search(e, (i) => (reachN(job).includes(i) ? job : null), e.hunting ? 7000 : 1400) : null;
       for (const wanted of Object.keys(short).length ? [true, false] : [false]) {
-        if (!found) found = search(e, (i) => neighbours4(i).find((n) => ok(n, wanted, true)) ?? null, wanted ? 7000 : 1400);
-        if (!found && e.role === 'builder' && wanted) found = search(e, (i) => neighbours4(i).find((n) => ok(n, wanted, false)) ?? null, wanted ? 7000 : 1400);
+        if (!found) found = search(e, (i) => reachN(i).find((n) => ok(n, wanted, true)) ?? null, wanted ? 7000 : 1400);
+        if (!found && e.role === 'builder' && wanted) found = search(e, (i) => reachN(i).find((n) => ok(n, wanted, false)) ?? null, wanted ? 7000 : 1400);
       }
       if (found) {
         if (e.job !== found.hit) { e.job = found.hit; e.jobAt = time; }
         e.sel = toolFor(nodeT[found.hit]);
-        if (found.step !== tileOf(e) || !neighbours4(found.hit).includes(tileOf(e))) walkTo(found.step);
+        if (found.step !== tileOf(e) || !reachN(found.hit).includes(tileOf(e))) walkTo(found.step);
         else walkTo(tileOf(e));
         return;
       }
@@ -1834,7 +1844,7 @@ GAMES.push({
       const m = threats.reduce((a, b) => (dist(a, e) < dist(b, e) ? a : b));
       e.sel = 'sword'; e.job = null; e.sleeping = false;
       if (dist(m, e) - m.r < 1.2) { face(m); if (e.cool <= 0) swing(e, ITEMS.sword, list); return; }
-      const t = tileOf(m), found = search(e, (i) => (i === t || neighbours4(t).includes(i) ? i : null));
+      const t = tileOf(m), found = search(e, (i) => (i === t || reachN(t).includes(i) ? i : null));
       if (found) walkTo(found.step); else e.fightSkip = time + 8;
     }
     function shoot(e, m, list) { // hunters are archers
@@ -1849,7 +1859,7 @@ GAMES.push({
       e.sel = 'sword';
       if (e.role === 'hunter' && dist(deer, e) - deer.r > 1.6 && dist(deer, e) < 9) { face(deer); shoot(e, deer, list); return true; }
       if (dist(deer, e) - deer.r < 1.2) { face(deer); if (e.cool <= 0) swing(e, ITEMS.sword, list); return true; }
-      const t = tileOf(deer), found = search(e, (i) => (i === t || neighbours4(t).includes(i) ? i : null), 2000);
+      const t = tileOf(deer), found = search(e, (i) => (i === t || reachN(t).includes(i) ? i : null), 2000);
       if (found) { walkTo(found.step); return true; }
       return false;
     }
@@ -1860,29 +1870,29 @@ GAMES.push({
       if (!Object.entries(cost).every(([k, n]) => (stock[k] || 0) >= n)) return false;
       const bench = items('bench').filter((s) => !s.lv && s.pc.rep !== false).sort((a, b) => dist(a, e) - dist(b, e))[0];
       if (!bench || dist(bench, e) > 50) return false;
-      if (dist(bench, e) < 2.3) {
+      if (usable(e, bench)) {
         for (const [k, n] of Object.entries(cost)) stock[k] -= n;
         if (!worn) e.inv.armor = 1; e.arm = 20; hold(); float(e.x, e.y - 0.8, '🛡️ armour ready', '#d6ffe9'); return true;
       }
-      const found = search(e, (i) => (dist(centreOf(i), bench) < 2 ? i : null), 3000);
+      const found = search(e, (i) => (reachN(bench.i).includes(i) ? i : null), 3000);
       if (found) { walkTo(found.step); return true; }
       return false;
     }
     const takesMeat = (c) => chestTakes(c, 'food');
     function depositMeat(e, lead, walkTo, hold) { // hunters bring raw meat to a chest that takes it
       const cand = new Map(chests().filter(([i, c]) => takesMeat(c) && dist(centreOf(i), e) < 90));
-      const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
+      const near = cand.size ? search(e, (i) => reachN(i).find((n) => cand.has(n)) ?? null, 2500) : null;
       if (!near) return false;
-      if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return true; }
+      if (!reachN(near.hit).includes(tileOf(e))) { walkTo(near.step); return true; }
       hold(); const c = cand.get(near.hit); c.inv = c.inv || {}; c.type = 'food'; c.inv.meat = (c.inv.meat || 0) + stock.meat;
       float(centreOf(near.hit).x, centreOf(near.hit).y - 0.5, `${e.p.label} stored ${stock.meat}🥩`, '#d6ffe9'); delete stock.meat; return true;
     }
     function cookChest(e, lead, walkTo, hold) { // cooks turn the raw meat in a chest into cooked meat, in the same chest
       const mine = mineOf(e.key, 'cook')[0];
       const cand = new Map(chests().filter(([i, c]) => (c.inv?.meat || 0) > 0 && dist(centreOf(i), mine || lead) < 45));
-      const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
+      const near = cand.size ? search(e, (i) => reachN(i).find((n) => cand.has(n)) ?? null, 2500) : null;
       if (near) {
-        if (!neighbours4(near.hit).includes(tileOf(e))) { walkTo(near.step); return true; }
+        if (!reachN(near.hit).includes(tileOf(e))) { walkTo(near.step); return true; }
         hold(); const c = cand.get(near.hit), n = c.inv.meat, extra = Math.random() < (clan[e.key]?.attr?.wit || 0) * 0.08 ? 1 : 0;
         delete c.inv.meat; c.inv.cooked = (c.inv.cooked || 0) + n + extra;
         float(centreOf(near.hit).x, centreOf(near.hit).y - 0.5, `${e.p.label} cooked ${n + extra}🍖`, '#d6ffe9'); return true;
@@ -1893,11 +1903,11 @@ GAMES.push({
     function cookAt(e, store, walkTo) { // meat becomes cooked meat next to a campfire
       const fr = [...fires(), ...stations('cook')].filter((q) => !q.lv).sort((a, b) => dist(a, e) - dist(b, e))[0];
       if (!fr || dist(fr, e) > 40) return false;
-      if (dist(fr, e) < 2.3) {
+      if (usable(e, fr)) {
         const n = store.meat; delete store.meat; store.cooked = (store.cooked || 0) + n;
         e.holdUntil = time + 1.2; float(e.x, e.y - 0.6, `🍖 cooked ${n}`, '#d6ffe9'); return true;
       }
-      const found = search(e, (i) => (dist(centreOf(i), fr) < 2 ? i : null), 3000);
+      const found = search(e, (i) => (reachN(fr.i).includes(i) ? i : null), 3000);
       if (found) { walkTo(found.step); return true; }
       return false;
     }
@@ -1926,13 +1936,13 @@ GAMES.push({
       }
       if (e.inv.meat > 0 && cookAt(e, e.inv, walkTo)) return;
       if ((e.thirst ?? MAXTHIRST) < 4) {
-        if (nearWater(e, 1.9)) { hold(); e.thirst = MAXTHIRST; float(e.x, e.y - 0.6, '💧', '#4cc9f0'); return; }
-        const w = search(e, (i) => (neighbours4(i).some((n) => terrain[n] === WATER) ? i : null), 3000);
+        if (reachN(tileOf(e)).some((n) => terrain[n] === WATER || builds.get(n)?.top?.k === 'well')) { hold(); e.thirst = MAXTHIRST; float(e.x, e.y - 0.6, '💧', '#4cc9f0'); return; }
+        const w = search(e, (i) => (reachN(i).some((n) => terrain[n] === WATER) ? i : null), 3000);
         if (w) { walkTo(w.step); return; }
       }
       if (isNight() && isBaseAt(B)) {
         if (dist(centreOf(B), e) < 1.5) { e.sleeping = true; hold(); return; }
-        const found = search(e, (i) => (i === B || neighbours4(B).includes(i) ? i : null), 2000);
+        const found = search(e, (i) => (i === B || reachN(B).includes(i) ? i : null), 2000);
         if (found) { walkTo(found.step); return; }
       }
       if (e.resting) { hold(); return; }
@@ -1957,9 +1967,9 @@ GAMES.push({
         for (const [, k] of need) for (const [it, n] of Object.entries(BUILD[k].cost)) lack[it] = (lack[it] || 0) + n;
         for (const it of Object.keys(lack)) if ((e.inv[it] || 0) >= lack[it]) delete lack[it];
         const okNode = (n) => nodeT[n] && dist(centreOf(n), camp) < 22 && GIVES[nodeT[n]].some((it) => lack[it]) && !(e.skip.get(n) > time) && !others(e).some((o) => o.job === n);
-        const found = search(e, (i) => neighbours4(i).find(okNode) ?? null, 4000);
+        const found = search(e, (i) => reachN(i).find(okNode) ?? null, 4000);
         if (found) {
-          if (neighbours4(found.hit).includes(tileOf(e))) {
+          if (reachN(found.hit).includes(tileOf(e))) {
             e.job = found.hit; e.sel = toolFor(nodeT[found.hit]); face(centreOf(found.hit)); hold();
             if (e.cool <= 0) { e.cool = (0.55 + BOT_SLOW) * (e.role === 'lumberjack' || e.role === 'miner' ? 0.7 : 1); e.swing = 0.18; gather(e, found.hit, ITEMS[e.sel], list); if (!nodeT[found.hit]) e.job = null; }
           } else walkTo(found.step);
@@ -1968,8 +1978,8 @@ GAMES.push({
       }
       // Camp is done (or nothing to gather): berries when hungry, now and then a trip to trade, otherwise stay close to the fire.
       if (e.food < 6) {
-        const bush = search(e, (i) => neighbours4(i).find((n) => nodeT[n] === BUSH && dist(centreOf(n), camp) < 25) ?? null, 3000);
-        if (bush) { if (neighbours4(bush.hit).includes(tileOf(e))) { e.sel = 'hand'; face(centreOf(bush.hit)); hold(); if (e.cool <= 0) { e.cool = 0.8; gather(e, bush.hit, ITEMS.hand, list); } } else walkTo(bush.step); return; }
+        const bush = search(e, (i) => reachN(i).find((n) => nodeT[n] === BUSH && dist(centreOf(n), camp) < 25) ?? null, 3000);
+        if (bush) { if (reachN(bush.hit).includes(tileOf(e))) { e.sel = 'hand'; face(centreOf(bush.hit)); hold(); if (e.cool <= 0) { e.cool = 0.8; gather(e, bush.hit, ITEMS.hand, list); } } else walkTo(bush.step); return; }
       }
       if (!(e.tripUntil > time) && Math.random() < 0.004) e.tripUntil = time + 45;
       if (e.tripUntil > time) {

@@ -686,3 +686,26 @@ test('storehouse: four blocks, a portal to every chest on the island, any type, 
   base.demolishAt(host, bx + 1, by + 1, 4, 0);
   assert.ok(![0, 1].some((d) => v.builds.get((by + d) * W + bx)?.top) && !v.builds.get((by + 1) * W + bx + 1).top, 'all four blocks removed together');
 });
+
+test('storehouse goes on foundations you already have; bots do not use things through walls', async () => {
+  const { base, host } = envWithBots(2);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W, bots = [...v.heroes.values()].filter((x) => x.p.bot);
+  const bx = Math.floor(h.x) + 3, by = Math.floor(h.y) - 1;
+  for (let dy = -1; dy < 4; dy++) for (let dx = -1; dx < 5; dx++) v.nodeT[(by + dy) * W + bx + dx] = 0;
+  const found = (x, y) => { h.x = x; h.y = y; h.aim = 0; h.sel = 'storehouse'; return v.ghost(h); };
+  assert.equal(found(bx + 0.2, by + 1.2).ok, false, 'no foundation: not allowed');
+  for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) v.builds.set((by + dy) * W + bx + dx, { k: 'base', hp: 20, n: 1, edges: {}, levels: {} });
+  const g = found(bx + 0.2, by + 1.2); assert.equal(g.ok, true, g.why);
+  base.placeAt(host, g.x, g.y, 'storehouse', 4, 0, -1);
+  base.update(0.3); assert.ok(base.view().house.some((q) => q.k === 'vault'), 'outlined on the existing foundation');
+  // a bed behind a wall is not slept in from outside
+  const b = bots[0]; b.role = 'cook';
+  const bi = (by + 3) * W + bx - 1; v.nodeT[bi] = 0;
+  v.builds.set(bi, { k: 'base', hp: 20, n: 1, edges: { 1: { k: 'wall', hp: 12, n: 1 } }, levels: {}, top: { k: 'bed', hp: 8, dir: 0 } });
+  v.builds.set(bi + 1, { k: 'base', hp: 20, n: 1, edges: { 3: { k: 'wall', hp: 12, n: 1 } }, levels: {} });
+  Object.assign(b, { x: bx + 0.5, y: by + 3.5, home: { x: bx + 0.5, y: by + 3.5 } });
+  b.bedI = null; base._test.time(300);
+  for (let k = 0; k < 8; k++) { base._test.time(300); base.update(0.1); b.hp = 10; b.food = 10; b.thirst = 10; v.mobs.length = 0; }
+  assert.ok(!(b.sleeping && Math.hypot(b.x - (bx + 0.5), b.y - (by + 3.5)) < 0.7), 'it did not sleep right outside the wall');
+});
