@@ -473,13 +473,13 @@ GAMES.push({
     const cardSeen = new Map(); // an item whose card is open is not handed out by the bots meanwhile
     const pickFrom = new Map(); // the bot the picker last stopped on, so left/right keep moving even when that bot is busy elsewhere
     const seen = (s) => cardSeen.get(s.i + ':' + s.lv) > time - 3;
-    function itemCard(ref) {
+    function itemCard(ref, p0) {
       const s = itemRef(ref); if (!s) return null;
       cardSeen.set(s.i + ':' + s.lv, time);
       const pc = s.pc, kind = ref.kind, ww = kind === 'plot' ? plotW(s) : pc.w, w = ww ? heroes.get(ww) : null, rows = [{ k: 'name', label: 'Name', val: nameOf(s) }];
       const wl = { post: 'Guard / archer', cook: 'Cook', plot: 'Farmer', bed: 'Belongs to' }[kind];
       if (wl) rows.push({ k: 'w', label: wl, val: w ? w.p.label : kind === 'bed' ? 'first come' : 'none' });
-      if (kind === 'post') rows.push({ k: 'sh', label: 'Manned', val: SHIFT_TXT[pc.sh || 'both'] }, { k: 'rad', label: 'Watch radius', val: (pc.rad || 10) + ' tiles' + (pc.tier === 2 ? ' +4' : '') }, { k: 'up', label: 'Upgrade', val: pc.tier === 2 ? 'watchtower' : '10🪵 10🪨 → tower' });
+      if (kind === 'post') rows.push({ k: 'sh', label: 'Manned', val: SHIFT_TXT[pc.sh || 'both'] }, { k: 'rad', label: 'Watch radius', val: (pc.rad || 10) + ' tiles' + (pc.tier === 2 ? ' +4' : '') }, { k: 'up', label: 'Upgrade', val: pc.tier === 2 ? 'watchtower' : `10🪵 10🪨 (have ${haveMat(heroOf(p0), 'wood')}🪵 ${haveMat(heroOf(p0), 'stone')}🪨)` });
       if (kind === 'chest') rows.push({ k: 'takes', label: 'Holds', val: pc.type || 'first thing put in' }, { k: 'open', label: 'Who can open', val: pc.open === 'me' ? 'owner only' : 'everyone' });
       if (kind === 'bench') rows.push({ k: 'rep', label: 'Guards repair armour', val: pc.rep === false ? 'no' : 'yes' });
       if (kind === 'plot') rows.push({ k: 'crop', label: 'Grows', val: pc.crop === 'berry' ? 'berries' : 'vegetables' });
@@ -498,6 +498,15 @@ GAMES.push({
       return [null, ...[...heroes.values()].filter((h) => h.p.bot && !h.banished && (!need || h.role === need || (kind === 'post' && s.pc.tier === 2 && h.role === 'hunter'))).sort((a, b) => (a.key < b.key ? -1 : 1)).map((h) => h.key)]; // a fixed order, so left/right always reach every bot
     }
     const canEdit = (p, s) => { const e = heroOf(p), own = builds.get(s.i)?.own; return !!e && (!own || own === e.key || isHost(e)); };
+    // What the clan has of a material: the shared stock the bots carry, your own bag, and every chest.
+    const chestSum = (k) => chests().reduce((n, [, c]) => n + (c.inv?.[k] || 0), 0);
+    const haveMat = (e, k) => (stock[k] || 0) + (e?.inv?.[k] || 0) + chestSum(k);
+    function takeMat(e, k, n) { // stock first, then your bag, then the chests
+      const a = Math.min(n, stock[k] || 0); if (a) { stock[k] -= a; if (!stock[k]) delete stock[k]; n -= a; }
+      const b = Math.min(n, e?.inv?.[k] || 0); if (b) { e.inv[k] -= b; if (!e.inv[k]) delete e.inv[k]; n -= b; }
+      for (const [, c] of chests()) { if (n <= 0) break; const t = Math.min(n, c.inv?.[k] || 0); if (t) { c.inv[k] -= t; if (!c.inv[k]) delete c.inv[k]; n -= t; } }
+    }
+    function stockInfo() { const out = { stock: { ...stock }, chests: {} }; for (const [, c] of chests()) for (const [k, n] of Object.entries(c.inv || {})) if (n > 0) out.chests[k] = (out.chests[k] || 0) + n; return out; }
     function itemAdjust(p, ref, row, d) { // returns { conflict } if the choice needs TRANSFER HERE; otherwise it is saved at once
       const s = itemRef(ref); if (!s) return {};
       const pc = s.pc, kind = ref.kind;
@@ -511,9 +520,9 @@ GAMES.push({
       else if (row === 'crop') { if ((pc.g || 0) > 0 && (pc.g || 0) < 1) { hub.tell(p.id, 'Growing: wait until it is picked'); return {}; } pc.crop = pc.crop === 'berry' ? 'veg' : 'berry'; }
       else if (row === 'up') {
         if (pc.tier === 2) return {};
-        const me = heroOf(p), have = (k) => (stock[k] || 0) + (me?.inv?.[k] || 0);
-        if (have('wood') < 10 || have('stone') < 10) { hub.tell(p.id, `Upgrading needs 10 wood and 10 stone (you and the clan have ${have('wood')} wood, ${have('stone')} stone)`); return {}; }
-        for (const k of ['wood', 'stone']) { const fromStock = Math.min(10, stock[k] || 0); stock[k] = (stock[k] || 0) - fromStock; if (10 - fromStock) me.inv[k] -= 10 - fromStock; if (!stock[k]) delete stock[k]; if (me?.inv && !me.inv[k]) delete me.inv[k]; }
+        const me = heroOf(p);
+        if (haveMat(me, 'wood') < 10 || haveMat(me, 'stone') < 10) { hub.tell(p.id, `Upgrading needs 10 wood and 10 stone (clan stock, your bag and chests together have ${haveMat(me, 'wood')} wood, ${haveMat(me, 'stone')} stone)`); return {}; }
+        takeMat(me, 'wood', 10); takeMat(me, 'stone', 10);
         pc.tier = 2; hub.tell(p.id, 'Upgraded to a watchtower: longer reach, and an archer can stand here');
       }
       else if (row === 'sh') {
@@ -2620,7 +2629,7 @@ GAMES.push({
       }
     }
     return {
-      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, chestRefFor, stationLooked, botCard, botAdjust, botOpen: (key) => { if (clan[key]) clan[key].undo = []; }, attrOf: (key) => (clan[key]?.attr ? { ...clan[key].attr, pts: clan[key].ptsDays?.length || 0 } : null), itemLooked, itemCard, itemAdjust, itemTransfer, banishBot, banPlayer, demolishAll, setFly, migrateAction,
+      update, draw, onButton, onLeave, onPlan, addPlan, placeAt, demolishAt, chestFor, chestMove, clanList, clanAct, orderBot, chestRefFor, stationLooked, stockInfo, botCard, botAdjust, botOpen: (key) => { if (clan[key]) clan[key].undo = []; }, attrOf: (key) => (clan[key]?.attr ? { ...clan[key].attr, pts: clan[key].ptsDays?.length || 0 } : null), itemLooked, itemCard, itemAdjust, itemTransfer, banishBot, banPlayer, demolishAll, setFly, migrateAction,
       get ended() { return false; }, endText: '', next() {},
       destroy() { for (const t of pendingTimers) clearTimeout(t); pendingTimers.clear(); save(true); if (typeof removeEventListener === 'function') removeEventListener('beforeunload', onUnload); },
       // Read-only look at the world, for the 3D view.

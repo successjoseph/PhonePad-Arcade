@@ -657,4 +657,8 @@ test('upgrading a post uses what you carry as well as the clan stock', async () 
   base.itemAdjust(host, { kind: 'post', i, lv: 0 }, 'up', 1);
   assert.equal(v.builds.get(i).top.tier, 2);
   assert.equal(h.inv.wood, 2); assert.equal(h.inv.stone, 2); assert.ok(!v.stock.wood);
+  // and from chests when stock and bag fall short
+  v.builds.set(i + 1, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top: { k: 'chest', hp: 8, dir: 0, inv: { wood: 30, stone: 30 }, type: 'materials' } }); v.builds.get(i).top.tier = 0;
+  base.itemAdjust(host, { kind: 'post', i, lv: 0 }, 'up', 1);
+  assert.equal(v.builds.get(i).top.tier, 2); assert.equal(v.builds.get(i + 1).top.inv.wood, 22);
 });

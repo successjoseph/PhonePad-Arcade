@@ -264,7 +264,7 @@ GAMES.push({
           else { const g = v.ready && e ? v.ghost(e) : null; if (g && b === 'enter') base.placeAt(p, g.x, g.y, g.k, g.side, g.lv, -1); }
         }
         else if (s.orders && e && s.item) { // an item card: up/down pick a row, left/right change it, A saves (or transfers)
-          const card = base.itemCard(s.item);
+          const card = base.itemCard(s.item, p);
           if (!card) menu(p, null);
           else if (b === 'enter') { if (s.pend) { base.itemTransfer(p, s.item, s.pend.key); s.pend = null; } else menu(p, null); }
           else if (b === 'up' || b === 'down') { s.cur = Kit.clamp(s.cur + (b === 'down' ? 1 : -1), 0, card.rows.length - 1); s.pend = null; }
@@ -1156,7 +1156,7 @@ GAMES.push({
       ctx.textBaseline = 'middle';
     }
     function itemPanel(ctx, v, q, s) {
-      const card = base.itemCard(s.item); if (!card) return;
+      const card = base.itemCard(s.item, q.e.p); if (!card) return;
       const rows = card.rows, pw = Math.min(380, q.w - 20), ph = 96 + rows.length * 38 + 40, px = q.x + (q.w - pw) / 2, py = q.y + Math.max(8, (q.h - ph) / 2);
       panel(ctx, px, py, pw, ph, 'rgba(18,21,40,.95)');
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -1176,14 +1176,16 @@ GAMES.push({
       ctx.fillText('Changes save when you close. A busy worker only moves if you press TRANSFER.', px + 14, py + ph - 14, pw - 28);
     }
     function clanPanel(ctx, v, q, s) {
-      const list = base.clanList(q.e.p), pw = Math.min(420, q.w - 20), rowH = 34, fit = Math.max(1, Math.floor((q.h - 90) / rowH)), ph = 56 + Math.min(list.length, fit) * rowH + 14, px = q.x + (q.w - pw) / 2, py = q.y + Math.max(8, (q.h - ph) / 2);
+      const list = base.clanList(q.e.p), pw = Math.min(420, q.w - 20), rowH = 34, fit = Math.max(1, Math.floor((q.h - 90) / rowH)), ph = 78 + Math.min(list.length, fit) * rowH + 14, px = q.x + (q.w - pw) / 2, py = q.y + Math.max(8, (q.h - ph) / 2);
       panel(ctx, px, py, pw, ph, 'rgba(18,21,40,.95)');
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.font = 'bold 17px system-ui'; ctx.fillText('👥 Clan', px + 14, py + 22);
       ctx.fillStyle = '#9aa0c3'; ctx.font = '11px system-ui'; ctx.fillText('A opens a card · ◀ ▶ on the card switch between bots', px + 80, py + 24, pw - 90);
+      const si = base.stockInfo(), fmt = (o) => Object.entries(o).filter(([k, n]) => n > 0 && v.ITEMS[k]).map(([k, n]) => n + v.ITEMS[k].icon).join(' ') || 'nothing';
+      ctx.fillStyle = '#7cf0c5'; ctx.font = '12px system-ui'; ctx.fillText('Stock ' + fmt(si.stock) + '   ·   chests ' + fmt(si.chests), px + 14, py + 44, pw - 28);
       s.cur = Kit.clamp(s.cur, 0, Math.max(0, list.length - 1));
       const first = Math.max(0, s.cur - fit + 1);
       list.slice(first, first + fit).forEach((it, k) => {
-        const i = first + k, y = py + 46 + k * rowH;
+        const i = first + k, y = py + 68 + k * rowH;
         panel(ctx, px + 8, y, pw - 16, rowH - 4, i === s.cur ? '#34406e' : '#161a2e');
         if (i === s.cur) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(px + 8, y, pw - 16, rowH - 4); }
         ctx.fillStyle = '#eef0ff'; ctx.font = 'bold 13px system-ui'; ctx.fillText(it.icon + ' ' + it.name, px + 16, y + 15, pw * 0.55);
