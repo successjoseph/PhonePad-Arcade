@@ -1415,6 +1415,19 @@ GAMES.push({
     const roomFor = (n) => GIVES[nodeT[n]].some((k) => (stock[k] || 0) < botCap());
     const climb = (e, s) => { e.onPost = true; e.fly = 2; e.x = s.x; e.y = s.y; e.holdUntil = time + 1.2; }; // a guard climbs up and watches from the top
     const descend = (e) => { if (!e.onPost) return; e.onPost = false; e.fly = 0; Object.assign(e, freeNear(e.x, e.y)); };
+    let dmgC = null; // pieces below 70% health, rescanned every few seconds
+    function damaged() {
+      if (dmgC && time - dmgC.t < 3) return dmgC.list;
+      const list = [];
+      for (const [i, b] of builds) {
+        const chk = (p, max) => { if (p && p.k !== undefined && p.hp < max * 0.7) list.push({ i, p, max, k: p.k, x: (i % W) + 0.5, y: Math.floor(i / W) + 0.5 }); };
+        chk(b, BUILD[b.k].hp * (b.n || 1));
+        for (const c of Object.values(b.edges || {})) chk(c, BUILD[c.k].hp * (c.n || 1));
+        if (b.top) chk(b.top, BUILD[b.top.k].hp);
+      }
+      dmgC = { t: time, list };
+      return list;
+    }
     function botThink(e, list) {
       const inp = { x: 0, y: 0, x2: 0, y2: 0 };
       e.p.input = inp; e.goal = null;
@@ -1522,8 +1535,9 @@ GAMES.push({
           if (found) { walkTo(found.step); return; }
           e.bedI = null; // can't be reached: try another next time
         }
-        if (isNight() && !hMorn) { // no bed to go to: wait out the night by a fire, or by the player
-          const fs1 = fires().filter((q) => !q.lv).sort((a, b) => dist(a, e) - dist(b, e))[0], shelter = fs1 && dist(fs1, e) < 40 ? fs1 : lead;
+        if (isNight() && !hMorn) { // no bed to go to: huddle by the nearest guard post with a guard assigned, else a fire, else the player
+          const gp = items('post').filter((q) => !q.lv && q.pc.w && heroes.get(q.pc.w)?.dead <= 0 && !heroes.get(q.pc.w)?.banished).sort((a, b) => dist(a, e) - dist(b, e))[0];
+          const fs1 = fires().filter((q) => !q.lv).sort((a, b) => dist(a, e) - dist(b, e))[0], shelter = gp || (fs1 && dist(fs1, e) < 40 ? fs1 : lead);
           if (dist(shelter, e) > 2.5) { const f = search(e, (i) => (dist(centreOf(i), shelter) < 2.5 ? i : null), 3000); if (f) { walkTo(f.step); return; } }
           hold(); e.job = null; return;
         }
@@ -1587,6 +1601,23 @@ GAMES.push({
         if (found) walkTo(found.step, found.stepLv); else e.skip.set(piece.key, time + 20);
         return;
       }
+      // 3b. Nothing to put up: a builder mends what is damaged.
+      if (mayBuild && e.role === 'builder' && !(e.repairSkip > time)) {
+        const bad = damaged().filter((d) => !(e.skip.get(9e8 + d.i) > time) && Math.abs(d.x - lead.x) < 45 && Math.abs(d.y - lead.y) < 45).sort((a, b) => dist(a, e) - dist(b, e))[0];
+        if (bad) {
+          const c = centreOf(bad.i), mat = Object.keys(BUILD[bad.k].cost)[0];
+          if ((stock[mat] || 0) < 1) e.skip.set(9e8 + bad.i, time + 30);
+          else if (dist(e, c) < 2.3) {
+            face(c); hold();
+            if (e.cool <= 0) { stock[mat]--; bad.p.hp = bad.max; e.cool = 1.2; e.swing = 0.18; e.job = null; float(c.x, c.y - 0.5, `${e.p.label} mended ${ITEMS[bad.k].icon}`, '#d6ffe9'); }
+            return;
+          } else {
+            const fnd = search(e, (i) => { const dd = dist(centreOf(i), c); return dd < 2.1 && dd > 0.9 ? i : null; }, 2500);
+            if (fnd) { walkTo(fnd.step); return; }
+            e.skip.set(9e8 + bad.i, time + 30);
+          }
+        }
+      }
       // If bot is on an upper floor and needs to gather/return on ground, head down stairs first.
       if ((e.lv || 0) > 0) {
         const down = searchLv(e, (i, lv) => (lv === 0 ? i : null), 2000);
@@ -1636,7 +1667,7 @@ GAMES.push({
         if (e.role === 'lumberjack') return nodeT[n] === TREE;
         if (e.role === 'miner') return nodeT[n] === ROCK || nodeT[n] === ORE;
         if (e.role === 'farmer') return nodeT[n] === BUSH;
-        return e.role === 'builder'; // cooks, guards and hunters don't gather
+        return e.role === 'builder' && Object.keys(short).length > 0; // cooks, guards and hunters don't gather; a builder only fetches what a job needs
       };
       const ok = (n, wanted, byRole) => nodeT[n] && roomFor(n) && !taken.has(n) && !(e.skip.get(n) > time) && dist(centreOf(n), lead) < (wanted ? 45 : 13) && (!wanted || GIVES[nodeT[n]].some((k) => short[k])) && (!byRole || roleMatch(n));
       let job = e.job != null && nodeT[e.job] && roomFor(e.job) && dist(centreOf(e.job), lead) < (e.hunting ? 46 : 15) ? e.job : null;
@@ -1650,7 +1681,7 @@ GAMES.push({
       let found = job != null ? search(e, (i) => (neighbours4(job).includes(i) ? job : null), e.hunting ? 7000 : 1400) : null;
       for (const wanted of Object.keys(short).length ? [true, false] : [false]) {
         if (!found) found = search(e, (i) => neighbours4(i).find((n) => ok(n, wanted, true)) ?? null, wanted ? 7000 : 1400);
-        if (!found && e.role === 'builder') found = search(e, (i) => neighbours4(i).find((n) => ok(n, wanted, false)) ?? null, wanted ? 7000 : 1400);
+        if (!found && e.role === 'builder' && wanted) found = search(e, (i) => neighbours4(i).find((n) => ok(n, wanted, false)) ?? null, wanted ? 7000 : 1400);
       }
       if (found) {
         if (e.job !== found.hit) { e.job = found.hit; e.jobAt = time; }

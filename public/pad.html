@@ -223,7 +223,7 @@
   <div id="jBar" data-el="hot"><div class="up" id="jBarUp"></div><div class="mrow"><button class="jn" id="jPrev">◀</button><div id="jBarRow"></div><button class="jn" id="jNext">▶</button></div></div>
   <button class="jb" id="jB" data-el="B"><span></span></button>
   <button class="jb" id="jA" data-el="A"><span>USE</span></button>
-  <button class="jb rbtn" id="bFly" data-el="bFly"></button><button class="jb rbtn" id="bBag" data-el="bBag"></button><button class="jb rbtn" id="bBuild" data-el="bBuild"></button><button class="jb rbtn" id="bClan" data-el="bClan"></button><button class="jb rbtn" id="bDemo" data-el="bDemo"></button><button class="jb rbtn" id="bMap" data-el="bMap"></button>
+  <button class="jb rbtn" id="bFly" data-el="bFly"></button><button class="jb rbtn" id="bBag" data-el="bBag"></button><button class="jb rbtn" id="bBuild" data-el="bBuild"></button><button class="jb rbtn" id="bClan" data-el="bClan"></button><button class="jb rbtn" id="bDemo" data-el="bDemo"></button><button class="jb rbtn" id="bX100" data-el="bX100"></button><button class="jb rbtn" id="bX1000" data-el="bX1000"></button><button class="jb rbtn" id="bMap" data-el="bMap"></button>
   <div id="jEdit"><input type="range" id="jSize" min="8" max="70"><button id="jSwap">⇄</button><button id="jReset">Reset</button><button id="jDone">Done</button></div>
 </div>
 
@@ -488,7 +488,7 @@
   press(jA, () => { if (J.mode) send({ t: 'btn', b: 'enter' }); else { J.held = true; send({ t: 'btn', b: 'usedown' }); } }, () => { if (J.held) { J.held = false; send({ t: 'btn', b: 'useup' }); } });
   press(jB, () => { const b = J.mode ? 'exit' : J.menuOpen ? 'mback' : J.secondary?.id; if (b) send({ t: 'btn', b }); });
   // Round buttons: fly, bag, build, map. They work from anywhere, even inside another menu.
-  for (const [id, icon, b] of [['bFly', '🕊️', 'fly'], ['bBag', '🎒', 'bag'], ['bBuild', '🏠', 'design'], ['bClan', '👥', 'clan'], ['bDemo', '✖', 'demo'], ['bMap', '🗺️', 'map']]) {
+  for (const [id, icon, b] of [['bFly', '🕊️', 'fly'], ['bBag', '🎒', 'bag'], ['bBuild', '🏠', 'design'], ['bClan', '👥', 'clan'], ['bDemo', '✖', 'demo'], ['bX100', '×100', 'move100'], ['bX1000', '×1000', 'move1000'], ['bMap', '🗺️', 'map']]) {
     $(id).textContent = icon;
     press($(id), () => {
       send({ t: 'btn', b });
@@ -510,7 +510,7 @@
   function labels() {
     jA.querySelector('span').textContent = J.mode ? (J.aLabel || 'OK') : J.primary;
     jB.querySelector('span').textContent = J.mode || J.menuOpen ? 'BACK' : (J.secondary?.label || ''); jB.classList.toggle('dim', !J.mode && !J.menuOpen && !J.secondary);
-    $('vTpp').classList.toggle('play', !inMenu() && !editing); $('bDemo').style.display = J.mode === 'design' ? '' : 'none'; $('bDemo').classList.toggle('rm', true); $('bDemo').classList.toggle('arm', !!J.demo);
+    $('vTpp').classList.toggle('play', !inMenu() && !editing); $('bDemo').style.display = J.mode === 'design' ? '' : 'none'; for (const id of ['bX100', 'bX1000']) { $(id).style.display = J.mode === 'bag' && J.chest ? '' : 'none'; $(id).style.fontSize = '13px'; } $('bDemo').classList.toggle('rm', true); $('bDemo').classList.toggle('arm', !!J.demo);
     jMove.classList.toggle('menu', !!inMenu());
     fit(jA); fit(jB);
   }
@@ -529,7 +529,7 @@
     mb.classList.remove('on');
     if (m.menu) { bar.sync(m.menu.tree, m.menu.cur, m.menu.open); J.menuOpen = m.menu.open.length > 0; }
     if (m.mode === 'play') { J.primary = m.primary?.label || 'USE'; J.secondary = m.secondary || null; }
-    else { J.aLabel = m.primary?.label || 'OK'; J.demo = !!m.demo; }
+    else { J.aLabel = m.primary?.label || 'OK'; J.demo = !!m.demo; J.chest = !!m.chest; }
     labels();
   }
   function showNav(m) {
@@ -538,8 +538,8 @@
   }
 
   // ---- Where the controls sit: each account keeps its own layout (the server stores it) ----
-  const DEF = { move: { x: 0.03, y: 0.3, s: 0.5 }, A: { x: 0.87, y: 0.52, s: 0.22 }, B: { x: 0.75, y: 0.6, s: 0.18 }, hot: { x: 0.17, y: 0.84, s: 0.11 }, bBuild: { x: 0.09, y: 0.81, s: 0.15 }, bClan: { x: 0.015, y: 0.81, s: 0.15 }, bDemo: { x: 0.71, y: 0.81, s: 0.13 }, bFly: { x: 0.8, y: 0.8, s: 0.15 }, bBag: { x: 0.89, y: 0.8, s: 0.15 }, bMap: { x: 0.02, y: 0.17, s: 0.13 } };
-  const EL = { move: jMove, A: jA, B: jB, hot: $('jBar'), bFly: $('bFly'), bBag: $('bBag'), bBuild: $('bBuild'), bClan: $('bClan'), bDemo: $('bDemo'), bMap: $('bMap') };
+  const DEF = { move: { x: 0.03, y: 0.3, s: 0.5 }, A: { x: 0.87, y: 0.52, s: 0.22 }, B: { x: 0.75, y: 0.6, s: 0.18 }, hot: { x: 0.17, y: 0.84, s: 0.11 }, bBuild: { x: 0.09, y: 0.81, s: 0.15 }, bClan: { x: 0.015, y: 0.81, s: 0.15 }, bDemo: { x: 0.71, y: 0.81, s: 0.13 }, bX100: { x: 0.7, y: 0.3, s: 0.1 }, bX1000: { x: 0.8, y: 0.3, s: 0.1 }, bFly: { x: 0.8, y: 0.8, s: 0.15 }, bBag: { x: 0.89, y: 0.8, s: 0.15 }, bMap: { x: 0.02, y: 0.17, s: 0.13 } };
+  const EL = { move: jMove, A: jA, B: jB, hot: $('jBar'), bFly: $('bFly'), bBag: $('bBag'), bBuild: $('bBuild'), bClan: $('bClan'), bDemo: $('bDemo'), bX100: $('bX100'), bX1000: $('bX1000'), bMap: $('bMap') };
   let cfg = JSON.parse(JSON.stringify(DEF)), editing = false, picked = null;
   const mergeCfg = (c) => { const out = JSON.parse(JSON.stringify(DEF)); if (c) for (const k of Object.keys(out)) if (c[k]) Object.assign(out[k], c[k]); return out; };
   function place() {

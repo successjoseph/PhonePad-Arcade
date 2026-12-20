@@ -200,6 +200,11 @@ GAMES.push({
       if (b === 'chest') { if (e && base.chestFor(e.p)) { menu(p, 'bag'); s.chestMode = true; } return true; }
       if (b === 'wheel') { menu(p, s.wheel ? null : 'wheel'); s.wsel = 0; return true; }
       if (b === 'piece') { if (s.design) { s.piece = !s.piece; } return true; }
+      if (b === 'move100' || b === 'move1000') { // the two small buttons in a chest: move that many of the picked item (a take row takes, a drop row drops)
+        const it = s.bag && s.chestMode === true ? curList(v, e, s)[s.cur] : null;
+        if (it && (it.kind === 'take' || it.kind === 'put')) base.chestMove(p, it.k, it.kind, b === 'move100' ? 100 : 1000);
+        return true;
+      }
       if (b === 'qty') { if (s.bag) s.qty = s.qty === 10 ? 100 : s.qty === 100 ? 'all' : 10; return true; }
       if (b === 'zoomout') { if (s.map && s.view) s.view.z = Kit.clamp(s.view.z * 1.33, 10, 130); return true; }
       if (b === 'orders') {
