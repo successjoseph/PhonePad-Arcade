@@ -1556,7 +1556,8 @@ GAMES.push({
       const hasBuilder = Object.values(clan).some((c) => c.role === 'builder' && !c.banished), mayBuild = e.role === 'builder' || !hasBuilder, supplier = mayBuild || e.role === 'lumberjack' || e.role === 'miner';
       // Give up on a job that is going nowhere.
       if (e.job != null && time - e.jobAt > (e.hunting ? 30 : 12)) { e.skip.set(e.job, time + 40); e.job = null; }
-      const building = missing().filter((b) => Math.abs(b.x - lead.x) < 13 && Math.abs(b.y - lead.y) < 13)
+      const reach = e.role === 'builder' ? 45 : 13; // a builder takes on anything unbuilt across the base
+      const building = missing().filter((b) => Math.abs(b.x - lead.x) < reach && Math.abs(b.y - lead.y) < reach)
         .sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y));
       // 3. You're at the house site: put up the next piece the bots can afford.
       const solidPiece = (b) => b.slot === 'tile' || b.k === 'fire';
@@ -1593,10 +1594,10 @@ GAMES.push({
       }
       // 4. Mine whatever is around: first what the house still needs.
       const short = {};
-      for (const b of building) for (const [k, n] of Object.entries(BUILD[b.k].cost)) short[k] = (short[k] || 0) + n * (b.n - b.level);
+      for (const b of building.slice(0, 12)) for (const [k, n] of Object.entries(BUILD[b.k].cost)) short[k] = (short[k] || 0) + n * (b.n - b.level); // one batch of up to 12 pieces: fetch exactly what it costs, build it all, then fetch the next
       for (const k of Object.keys(short)) if ((stock[k] || 0) >= short[k] || !supplier) delete short[k];
       e.hunting = Object.keys(short).length > 0; // something is missing: go and find it, however far
-      if (e.hunting) { // first, a chest: bots may take up to 5% of what is in it (at least 1) per visit
+      if (e.hunting) { // first, a chest: take the whole batch's shortfall in one trip
         e.chestSkip = e.chestSkip || new Map();
         const cand = new Map(chests().filter(([i, c]) => !(e.chestSkip.get(i) > time) && Object.keys(short).some((k) => (c.inv?.[k] || 0) > 0) && dist(centreOf(i), lead) < 45));
         const near = cand.size ? search(e, (i) => neighbours4(i).find((n) => cand.has(n)) ?? null, 2500) : null;
