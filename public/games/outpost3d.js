@@ -823,7 +823,8 @@ GAMES.push({
       }
       // Holding something to build: look from higher up, so your body doesn't hide the spot.
       const building = !!v.ITEMS[e.sel]?.build;
-      const yaw = yawOf(p), el = building ? 1.15 + (p.raw?.y2 || 0) * 0.15 : 0.55 + (p.raw?.y2 || 0) * 0.4, fx = Math.cos(yaw), fy = Math.sin(yaw);
+      const yaw = yawOf(p), el = building ? Kit.clamp(0.95 + (p.raw?.y2 || 0) * 0.6, 0.2, 1.45) : 0.55 + (p.raw?.y2 || 0) * 0.4, // building starts higher but you can still tilt it all the way down to ground level
+      fx = Math.cos(yaw), fy = Math.sin(yaw);
       const px = e.x - fy * 0.75, py = e.y + fx * 0.75, g = height(v, e.x, e.y, e.lv || 0) + (e.alt || 0); // over the right shoulder
       const full = 5;
       let dist = full;
