@@ -1254,13 +1254,25 @@ GAMES.push({
     // What the demolish button would remove: the wall on the side you face, else the furniture on the tile, else the tile itself (built or just an outline).
     function demoTarget(e) {
       if (!ready) return null;
+      const lv = e.lv || 0, sf = sideFacing(e), plan = housePlan();
+      const edgeIn = (i, sd) => { // a wall on this side of the tile, whichever of its two tiles it is stored on
+        const x = i % W, y = Math.floor(i / W), nx = x + SIDE_DX[sd], ny = y + SIDE_DY[sd];
+        for (const [ti, ts] of [[i, sd], ...(inMap(nx, ny) ? [[idx(nx, ny), (sd + 2) % 4]] : [])]) {
+          const c = levelData(builds.get(ti), lv)?.edges?.[ts];
+          if (c) return { i: ti, side: ts, k: c.k, n: c.n, built: true };
+          const q = plan.find((q) => q.i === ti && q.lv === lv && q.slot === 'edge' && q.side === ts);
+          if (q) return { i: ti, side: ts, k: q.k, n: q.n, built: false };
+        }
+        return null;
+      };
+      for (const d of [0.7, 1.0, 1.3, 1.8, 2.4]) { // walk out along where you look: the nearest wall or piece of furniture
+        const t = aimTile(e, d); if (!inMap(t.x, t.y)) continue;
+        const i = idx(t.x, t.y);
+        for (const sd of [sf, (sf + 2) % 4]) { const h = edgeIn(i, sd); if (h) return { x: h.i % W, y: Math.floor(h.i / W), k: h.k, slot: 'edge', side: h.side, lv, level: Math.max(0, (h.n || 1) - 1), ok: false, built: h.built }; }
+        if (d >= 1) { const top = levelData(builds.get(i), lv)?.top || plan.find((q) => q.i === i && q.lv === lv && q.slot === 'top'); if (top) return { x: t.x, y: t.y, k: top.k, slot: 'top', side: 4, lv, level: 0, ok: false, built: !!levelData(builds.get(i), lv)?.top }; }
+      }
       const t = aimTile(e, 1.3); if (!inMap(t.x, t.y)) return null;
-      const i = idx(t.x, t.y), lv = e.lv || 0, side = sideFacing(e), b = builds.get(i), ld = levelData(b, lv), plan = housePlan();
-      const ph = (fn) => plan.find((q) => q.i === i && q.lv === lv && fn(q));
-      const edge = ld?.edges?.[side] || ph((q) => q.slot === 'edge' && q.side === side);
-      if (edge) return { x: t.x, y: t.y, k: edge.k, slot: 'edge', side, lv, level: Math.max(0, (edge.n || 1) - 1), ok: false, built: !!ld?.edges?.[side] };
-      const top = ld?.top || ph((q) => q.slot === 'top');
-      if (top) return { x: t.x, y: t.y, k: top.k, slot: 'top', side: 4, lv, level: 0, ok: false, built: !!ld?.top };
+      const i = idx(t.x, t.y), b = builds.get(i), ld = levelData(b, lv);
       const upper = lv === 0 && b?.levels ? Object.keys(b.levels).map(Number).sort((a, c) => c - a)[0] : 0;
       if (upper) return { x: t.x, y: t.y, k: b.levels[upper].k, slot: 'top', side: 4, lv: upper, level: 0, ok: false, built: true }; // a floor above: take that first, not the foundation under it
       const whole = lv === 0 ? b : ld; if (whole) return { x: t.x, y: t.y, k: whole.k, slot: 'top', side: 4, lv, level: 0, ok: false, built: true };

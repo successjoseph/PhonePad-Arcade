@@ -709,3 +709,19 @@ test('storehouse goes on foundations you already have; bots do not use things th
   for (let k = 0; k < 8; k++) { base._test.time(300); base.update(0.1); b.hp = 10; b.food = 10; b.thirst = 10; v.mobs.length = 0; }
   assert.ok(!(b.sleeping && Math.hypot(b.x - (bx + 0.5), b.y - (by + 3.5)) < 0.7), 'it did not sleep right outside the wall');
 });
+
+test('demolish mode finds walls: on either tile, a little further off', async () => {
+  const { base } = envWithBots(1);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W;
+  const bx = Math.floor(h.x), by = Math.floor(h.y);
+  for (let dx = -1; dx < 5; dx++) v.nodeT[by * W + bx + dx] = 0;
+  for (let dx = 0; dx < 4; dx++) v.builds.set(by * W + bx + dx, { k: 'base', hp: 20, n: 1, edges: {}, levels: {} });
+  // a wall between tile bx+1 and bx+2, stored on bx+1's east side (1)
+  v.builds.get(by * W + bx + 1).edges[1] = { k: 'wall', hp: 12, n: 1 };
+  Object.assign(h, { x: bx + 0.3, y: by + 0.5, aim: 0, lv: 0 });
+  const d = v.demoTarget(h);
+  assert.equal(d.slot, 'edge'); assert.equal(d.k, 'wall'); assert.equal(d.x, bx + 1); assert.equal(d.side, 1);
+  Object.assign(h, { x: bx + 3.7, y: by + 0.5, aim: Math.PI });
+  const d2 = v.demoTarget(h); assert.equal(d2.slot, 'edge'); assert.equal(d2.x, bx + 1);
+});
