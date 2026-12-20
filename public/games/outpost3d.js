@@ -234,6 +234,7 @@ GAMES.push({
       if (s.design && (b === 'lvup' || b === 'lvdn')) { s.lv = Kit.clamp((s.lv || 0) + (b === 'lvup' ? 1 : -1), 0, 4); echo(p, s); return true; }
       if (s.design && /^sd[0-4]$/.test(b)) { s.side = +b[2]; echo(p, s); return true; }
       if (b === 'fly') { base.setFly(p); return true; }
+      if (s.orders && s.item && (b === 'tabprev' || b === 'tabnext')) return onButton(p, b === 'tabnext' ? 'right' : 'left'); // the ◀ ▶ bar steps the picked row, like left and right
       if (s.orders && s.fromClan && !s.item && (b === 'tabprev' || b === 'tabnext')) { // switch to the next or previous bot
         const ids = base.clanList(p).filter((c) => c.what === 'bot' || heroOf2(v, c.id)).map((c) => c.id), i = Math.max(0, ids.indexOf(s.target));
         if (ids.length) { s.target = ids[(i + (b === 'tabnext' ? 1 : ids.length - 1)) % ids.length]; s.cur = 0; }

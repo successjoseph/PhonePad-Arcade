@@ -42,7 +42,7 @@ One idea runs through everything below: **the state of an item decides what you 
 - **One kind each:** materials, food or tools. An empty chest takes the kind of the first thing put in. Changing the kind needs an empty chest.
 - Chest settings (in the chest page): what it holds, who may open it.
 - Move many: the amount button cycles 10, 100, all.
-- Bots store each kind in a chest of that kind and take the full shortfall they need in one trip.
+- Bots never walk to chests: they draw from and store into every chest on their island from where they stand.
 - Old mixed chests were emptied to the host's bag once.
 
 ## 🏛️ Storehouse
@@ -74,12 +74,42 @@ Placing one outlines the whole building; the builders put it up, paid from the c
 - Drink with USE. Bots go there when thirsty.
 
 ## Roles and what bots do
-- A bot keeps its role; nothing changes it by chance.
-- **Guard** stands on its post. **Hunter** hunts from noon to dusk, far from you, and the catch goes to the clan stock and a food chest. **Cook** cooks. **Farmer** farms.
-- **Builders** build and gather materials. If the clan has no builder, anyone builds. Lumberjacks and miners still gather.
-- Only guards and hunters go looking for a fight; everyone else fights only what is right next to them.
-- **Only builders follow the player.** Every other role works round its own home (its lounge if it has one, else where it was settled), and a bot told to stay stays.
-- Spare attribute points are spent by the bot after 10 game days, for good.
+
+### Rules for every bot (built)
+- **The clan's chests are connected.** A bot never walks to a chest. From where it stands it draws from, and stores into, every clan chest on its island. The shared "stock" is only a small working pool: anything over 8 is stored at once into a chest of the right kind (materials, food, tools), and what a job needs is drawn the moment it is needed. The clan page shows both: stock and chests.
+- **Each role sees all of its own work on the whole island**, not only what happens to be near the player.
+- **Only builders follow the player.** Everyone else lives round a home: its lounge if it has one, else where it was settled.
+- **Only guards and hunters look for a fight.** Everyone else fights only what is right next to them.
+- **Night:** non-fighters go to a bed (their role's lounge bed first, then any free bed), else huddle at the nearest guard post and lie down. Walls count: a bot has to be on a reachable tile, not just close.
+- A bot keeps its role. Spare attribute points are spent by the bot after 10 game days, for good.
+- Bots that die come back after 8 seconds beside the nearest player, keeping their gear. Materials are never in a bot's bag, so nothing is lost.
+
+### Builder (built)
+- Sees every unbuilt piece and every damaged piece on the whole island, all the time. Takes the 12 nearest pieces as a batch, draws what the batch costs from the chests, builds them all, then draws for the next batch.
+- Mends anything below 70% health once nothing is left to build (1 of the piece's main material each).
+- Goes out to gather a material only if the chests on the island cannot cover it.
+- Is never called back to the player while there is work. With no work it follows the player and gathers nothing.
+- Time allowed for a far job grows with its distance, so a long walk is not given up on.
+
+### The rest (what each should do, and what it changes)
+
+**Lumberjack** - keeps wood in the clan. Should work towards a wood target (suggested 200 in stock plus chests) over the whole island, always cutting the tree nearest to where it stands, preferring trees near the base. Today it only gathers near the player and only when something is short. Effect of the connected chests: no shuttling, so nearly all its time is cutting. Improvement: it stops when the target is met, so it is not out in the dark for nothing, and it sleeps at night with the others.
+
+**Miner** - same for stone (target 200) and metal (target 50), needs a pickaxe, goes to ore and rock anywhere on the island. Improvement: when metal is short because guards need armour, metal comes first.
+
+**Farmer** - looks after every farm it owns, wherever it is: plants new planters next to a farm, waters dry ones, picks ripe ones, stores the vegetables. Takes over any farm nobody owns. Improvements: keeps planting while food (stock plus chests) is under a target; waters in the morning so growth is doubled by midday.
+
+**Cook** - cooks all raw meat in the connected chests at its station (a campfire if there is no station) and stores the cooked meat. Improvement: no need to stand near any chest. When food is short and berries exist, makes the berries last by cooking the oldest first.
+
+**Hunter** - hunts from noon to dusk anywhere on the island, in a different direction each day, shoots from range, stores the meat at once. Improvements: stops when food is above a target so the deer are not wiped out; at night waits beside the nearest guard post instead of wandering; drops the hunt when a wolf is closer than the deer.
+
+**Guard** - stands on its post on its shift. Improvements: when a post is attacked, the nearest guards from other posts come to help and then go back; an off-duty guard with no bed sleeps by its own post; armour is made and mended from the connected chests.
+
+### What this changes in what they do now
+- Chest crowding and shuttling disappear. Gatherers and builders spend their time on the work.
+- Anything that reads the pool directly must draw first. Done for building, mending, armour, planting, eating, cooking and the post upgrade.
+- Far builder jobs can take a minute of walking. A chest or a storehouse near the site no longer helps them; a bed or lounge near the site does.
+- The long searches are more expensive (a builder searches the whole island), so only builders do them.
 
 ## Not built
 Tiredness, campfire fuel, wells running dry, door locks, stew, workbench queue, red map marker for empty night posts.

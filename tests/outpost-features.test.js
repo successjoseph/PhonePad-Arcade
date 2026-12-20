@@ -345,15 +345,15 @@ test('orders: set a bot role, make it wait, and it follows again', async () => {
   assert.equal(JSON.parse(base._test.snapshot()).clan['#b1'].role, 'miner', 'role is saved');
 });
 
-test('a free bot stays with the nearest player; "work here" keeps it in place', async () => {
+test('a free builder stays with the nearest player; "work here" keeps it in place', async () => {
   const { base, host } = envWithBots(2);
   await sleepMs(); base.update(0.016);
-  const v = base.view(), h = v.heroes.get('p1'), b = v.heroes.get('#b1');
-  for (let k = 0; k < 20; k++) base.update(0.1);
+  const v = base.view(), h = v.heroes.get('p1'), b = v.heroes.get('#b1'); b.role = 'builder';
+  base._test.clearPlan(); for (let k = 0; k < 20; k++) base.update(0.1);
   const home = { x: b.x, y: b.y };
   Object.assign(h, { x: h.x + 25, y: h.y }); // the player walks off
   for (let k = 0; k < 100; k++) { base.update(0.1); h.hp = 10; h.food = 10; h.thirst = 10; b.hp = 10; b.food = 10; b.thirst = 10; }
-  assert.ok(Math.hypot(b.x - h.x, b.y - h.y) < 20, 'a free bot goes with the nearest player');
+  assert.ok(Math.hypot(b.x - h.x, b.y - h.y) < 20, 'a free builder goes with the nearest player');
   assert.equal(base.orderBot(host, '#b1', 'here'), true);
   Object.assign(h, { x: h.x - 25, y: h.y });
   const there = { x: b.x, y: b.y };
@@ -420,7 +420,7 @@ test('items: guard post assignment saves, conflicts need TRANSFER, beds are clai
   assert.equal(base.itemCard({ kind: 'bed', i: bed, lv: 0 }).rows[1].val, 'first come');
   // chest + cook
   const ch = put(bx, by + 4, { k: 'chest', hp: 8, dir: 0, inv: { meat: 3 } });
-  const cook = v.heroes.get('#b3'); cook.role = 'cook'; Object.assign(cook, { x: bx + 0.5, y: by + 3.2 });
+  put(bx + 1, by + 3, { k: 'cook', hp: 20, dir: 0 }); const cook = v.heroes.get('#b3'); cook.role = 'cook'; Object.assign(cook, { x: bx + 0.5, y: by + 3.2 });
   for (let k = 0; k < 120; k++) { base.update(0.1); h.hp = 10; h.food = 10; h.thirst = 10; cook.hp = 10; cook.food = 10; cook.thirst = 10; }
   const inv = v.builds.get(ch).top.inv;
   assert.ok((inv.cooked || 0) >= 3 && !inv.meat, 'the cook turned the chest raw meat into cooked: ' + JSON.stringify(inv));
