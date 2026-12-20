@@ -725,3 +725,23 @@ test('demolish mode finds walls: on either tile, a little further off', async ()
   Object.assign(h, { x: bx + 3.7, y: by + 0.5, aim: Math.PI });
   const d2 = v.demoTarget(h); assert.equal(d2.slot, 'edge'); assert.equal(d2.x, bx + 1);
 });
+
+test('a builder far from a full chest fetches from it instead of cutting trees', async () => {
+  const { base, host } = envWithBots(1);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), b = v.heroes.get('#b1'), W = v.W;
+  b.role = 'builder';
+  const cx = Math.floor(h.x) - 60, cy = Math.floor(h.y);
+  // a chest 60 tiles away holding wood, only if it is land on the same island; otherwise skip quietly
+  let ci = -1; for (let dx = 0; dx < 12 && ci < 0; dx++) { const i = cy * W + Math.max(2, cx - dx); if (v.terrain[i] === 2 && !v.nodeT[i]) ci = i; }
+  if (ci < 0) return;
+  v.builds.set(ci, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top: { k: 'chest', hp: 8, dir: 0, inv: { wood: 5000 }, type: 'materials' } });
+  const gx = Math.floor(h.x) + 3, gy = Math.floor(h.y);
+  v.nodeT[gy * W + gx] = 0;
+  v.builds.set(gy * W + gx, { k: 'base', hp: 20, n: 1, edges: {}, levels: {} });
+  base.placeAt(host, gx, gy, 'wall', 0, 0, -1); // an outline that needs wood
+  v.stock.wood = 0; v.mobs.length = 0; b.x = gx + 0.5; b.y = gy + 1.5;
+  const chest = v.builds.get(ci).top;
+  for (let k = 0; k < 900 && chest.inv.wood === 5000; k++) { base.update(0.1); h.hp = 10; h.food = 10; h.thirst = 10; b.hp = 10; b.food = 10; b.thirst = 10; v.mobs.length = 0; }
+  assert.ok(chest.inv.wood < 5000, 'the builder went to the chest for wood');
+});

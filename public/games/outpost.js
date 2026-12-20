@@ -1768,8 +1768,8 @@ GAMES.push({
       e.hunting = Object.keys(short).length > 0; // something is missing: go and find it, however far
       if (e.hunting) { // first, a chest: take the whole batch's shortfall in one trip
         e.chestSkip = e.chestSkip || new Map();
-        const cand = new Map(chests().filter(([i, c]) => !(e.chestSkip.get(i) > time) && Object.keys(short).some((k) => (c.inv?.[k] || 0) > 0) && dist(centreOf(i), lead) < 45));
-        const near = cand.size ? search(e, (i) => reachN(i).find((n) => cand.has(n)) ?? null, 2500) : null;
+        const cand = new Map(chests().filter(([i, c]) => !(e.chestSkip.get(i) > time) && Object.keys(short).some((k) => (c.inv?.[k] || 0) > 0) && islandIds()[i] === islandIds()[tileOf(e)])); // any clan chest on this island, however far from the work
+        const near = cand.size ? search(e, (i) => reachN(i).find((n) => cand.has(n)) ?? null, 14000) : null;
         if (near) {
           if (!reachN(near.hit).includes(tileOf(e))) { walkTo(near.step); return; }
           hold(); const c = cand.get(near.hit); let took = '';
@@ -1782,6 +1782,9 @@ GAMES.push({
           return;
         }
       }
+      const gshort = { ...short }; // what is still worth gathering: not what the chests already hold
+      const isle = islandChests(tileOf(e)); for (const k of Object.keys(gshort)) if (isle.reduce((n, [, c]) => n + (c.inv?.[k] || 0), 0) >= gshort[k] - (stock[k] || 0)) delete gshort[k];
+      e.hunting = Object.keys(gshort).length > 0;
       // 4b. Deposit surplus stock into a nearby chest.
       const surplus = Object.entries(stock).map(([k, n]) => [k, n - (short[k] || 0)]).filter(([, n]) => n > 0);
       const surplusTotal = surplus.reduce((s, [, n]) => s + n, 0);
@@ -1805,9 +1808,9 @@ GAMES.push({
         if (e.role === 'lumberjack') return nodeT[n] === TREE;
         if (e.role === 'miner') return nodeT[n] === ROCK || nodeT[n] === ORE;
         if (e.role === 'farmer') return nodeT[n] === BUSH;
-        return e.role === 'builder' && Object.keys(short).length > 0; // cooks, guards and hunters don't gather; a builder only fetches what a job needs
+        return e.role === 'builder' && Object.keys(gshort).length > 0; // cooks, guards and hunters don't gather; a builder only fetches what a job needs
       };
-      const ok = (n, wanted, byRole) => nodeT[n] && roomFor(n) && !taken.has(n) && !(e.skip.get(n) > time) && dist(centreOf(n), lead) < (wanted ? 45 : 13) && (!wanted || GIVES[nodeT[n]].some((k) => short[k])) && (!byRole || roleMatch(n));
+      const ok = (n, wanted, byRole) => nodeT[n] && roomFor(n) && !taken.has(n) && !(e.skip.get(n) > time) && dist(centreOf(n), lead) < (wanted ? 45 : 13) && (!wanted || GIVES[nodeT[n]].some((k) => gshort[k])) && (!byRole || roleMatch(n));
       let job = e.job != null && nodeT[e.job] && roomFor(e.job) && dist(centreOf(e.job), lead) < (e.hunting ? 46 : 15) ? e.job : null;
       if (job != null && reachN(job).includes(tileOf(e))) {
         const type = nodeT[job];
@@ -1817,7 +1820,7 @@ GAMES.push({
         return;
       }
       let found = job != null ? search(e, (i) => (reachN(job).includes(i) ? job : null), e.hunting ? 7000 : 1400) : null;
-      for (const wanted of Object.keys(short).length ? [true, false] : [false]) {
+      for (const wanted of Object.keys(gshort).length ? [true, false] : [false]) {
         if (!found) found = search(e, (i) => reachN(i).find((n) => ok(n, wanted, true)) ?? null, wanted ? 7000 : 1400);
         if (!found && e.role === 'builder' && wanted) found = search(e, (i) => reachN(i).find((n) => ok(n, wanted, false)) ?? null, wanted ? 7000 : 1400);
       }
