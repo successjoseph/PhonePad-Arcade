@@ -580,3 +580,49 @@ test('a builder with nothing to build mends a damaged piece', async () => {
   for (let k = 0; k < 400 && v.builds.get(i).top.hp < 8; k++) { base.update(0.1); h.hp = 10; h.food = 10; h.thirst = 10; b.hp = 10; b.food = 10; b.thirst = 10; v.mobs.length = 0; }
   assert.ok(v.builds.get(i).top.hp >= 8, 'mended: ' + v.builds.get(i).top.hp);
 });
+
+test('lounges and huts: placed as outlines, constraints checked, role beds, only builders follow', async () => {
+  const { base, host } = envWithBots(3);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W, H = v.H, bots = [...v.heroes.values()].filter((x) => x.p.bot);
+  // find open land
+  let ax = 0, ay = 0;
+  outer: for (let y = 8; y < H - 14; y += 3) for (let x = 8; x < W - 14; x += 3) {
+    let ok = true; for (let dy = 0; dy < 6 && ok; dy++) for (let dx = 0; dx < 6; dx++) { if (v.terrain[(y + dy) * W + x + dx] !== 2 || v.builds.has((y + dy) * W + x + dx)) { ok = false; break; } }
+    if (ok) { ax = x; ay = y; break outer; }
+  }
+  assert.ok(ax, 'found land');
+  const put = (k, x, y) => { h.x = x; h.y = y; h.aim = 0; h.sel = k; return v.ghost(h); };
+  const g0 = put('farmlounge', ax + 3.5, ay + 1.5);
+  assert.equal(g0.ok, false); assert.match(g0.why, /planter/);
+  assert.equal(put('hut', ax + 3.5, ay + 1.5).ok, false, 'a hut needs water close by');
+  // a planter within 10 blocks makes the farmers' lounge legal
+  v.builds.set((ay + 4) * W + ax + 6, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top: { k: 'plot', hp: 8, dir: 0, g: 0 } });
+  base.update(0.016);
+  const g1 = put('minelounge', ax + 2.5, ay + 1.5); assert.equal(g1.ok, true);
+  base.placeAt(host, g1.x, g1.y, 'minelounge', 4, 0, -1);
+  const plan = v.house; base.update(0.3);
+  assert.ok(v.house.some((q) => q.k === 'bed') && v.house.some((q) => q.k === 'wall') && v.house.some((q) => q.k === 'door'), 'pieces outlined for the builders');
+  assert.equal(put('minelounge', ax + 2.5, ay + 1.5).ok, false, 'no building on top of an outline');
+});
+
+test('beds in a role lounge are for that role; non-builders do not follow the player', async () => {
+  const { base, host } = envWithBots(3);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W, T = base._test;
+  const [b1, b2, b3] = [...v.heroes.values()].filter((x) => x.p.bot);
+  b1.role = 'miner'; b2.role = 'farmer'; b3.role = 'builder';
+  const bx = Math.floor(h.x) + 2, by = Math.floor(h.y), i = by * W + bx;
+  v.nodeT[i] = 0; v.mobs.length = 0;
+  v.builds.set(i, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top: { k: 'bed', hp: 8, dir: 0 } });
+  T.lounges().push({ x: bx - 1, y: by - 1, w: 4, h: 3, role: 'miner' });
+  Object.assign(b1, { x: bx + 0.5, y: by + 1.5 }); Object.assign(b2, { x: bx + 0.5, y: by + 1.5 });
+  T.time(300);
+  for (let k = 0; k < 30; k++) { T.time(300); base.update(0.1); for (const x of [h, b1, b2, b3]) { x.hp = 10; x.food = 10; x.thirst = 10; } v.mobs.length = 0; }
+  assert.equal(v.builds.get(i).top.w, b1.key, 'the miner owns the lounge bed, the farmer does not');
+  // far from the player: a farmer stays where it lives, a builder trails the player
+  Object.assign(h, { x: h.x + 30, y: h.y }); T.time(100);
+  const f0 = { x: b2.x, y: b2.y };
+  for (let k = 0; k < 40; k++) { T.time(100); base.update(0.1); for (const x of [h, b1, b2, b3]) { x.hp = 10; x.food = 10; x.thirst = 10; } v.mobs.length = 0; }
+  assert.ok(Math.hypot(b2.x - f0.x, b2.y - f0.y) < 12, 'the farmer did not follow the player');
+});

@@ -95,7 +95,7 @@ GAMES.push({
       return out;
     }
     // ---- The shared menu bar: types, each opening a bar of what is in it. The phone and the laptop draw the same tree. ----
-    const BUILD_GROUPS = [['floors', 'base', ['base', 'stonebase', 'floor', 'stairs', 'roof']], ['walls', 'stonewall', ['wall', 'stonewall', 'fence', 'door']], ['furn', 'bed', ['bed', 'chest', 'bench', 'well']], ['stations', 'cook', ['fire', 'cook', 'post']], ['farm', 'plot', ['plot']]];
+    const BUILD_GROUPS = [['floors', 'base', ['base', 'stonebase', 'floor', 'stairs', 'roof']], ['walls', 'stonewall', ['wall', 'stonewall', 'fence', 'door']], ['furn', 'bed', ['bed', 'chest', 'bench', 'well']], ['stations', 'cook', ['fire', 'cook']], ['homes', 'hut', ['hut', 'farmlounge', 'minelounge', 'post']], ['farm', 'plot', ['plot']]];
     const groupTree = (groups, have, emoji) => groups.map(([id, icon, keys, em]) => ({ id, icon, ...(emoji ? { e: em } : {}), kids: keys.filter((k) => have.has(k)).map((k) => ({ id: k, n: have.get(k) || undefined, ...(emoji ? { e: emoji[k] } : {}) })) })).filter((g) => g.kids.length);
     function menuOf(v, e, s) {
       if (s.design) { const keys = brushesOf(v).map((b) => b[0]), br = keys[s.brush] || keys[0]; return { tree: groupTree(BUILD_GROUPS, new Map(keys.map((k) => [k, 0]))), cur: br, open: s.mopen }; }
@@ -913,10 +913,10 @@ GAMES.push({
     }
     // A see-through footprint: green if it fits, red if not.
     function outline(ctx, v, q, g) {
-      const t = 0.07, edge = g.slot === 'edge', base = g.slot === 'base', span = base ? 2 : 1, WH = v.WALL_H || 2.2;
+      const t = 0.07, edge = g.slot === 'edge', base = g.slot === 'base' || g.slot === 'blueprint', span = g.slot === 'base' ? 2 : 1, WH = v.WALL_H || 2.2;
       const tall = edge ? (v.PIECES?.[g.k]?.h || WH) : base ? 0.16 : g.k === 'fire' ? 0.65 : 0.4;
       const y = height(v, g.x + span / 2, g.y + span / 2, g.lv || 0) + (edge ? g.level * WH : base ? 0.2 : 0);
-      let [x0, x1, z0, z1] = [g.x, g.x + span, g.y, g.y + span];
+      let [x0, x1, z0, z1] = [g.x, g.x + (g.w || span), g.y, g.y + (g.h || span)];
       if (edge) { if (g.side === 0) { z0 = g.y - t; z1 = g.y + t; } else if (g.side === 2) { z0 = g.y + 1 - t; z1 = g.y + 1 + t; } else if (g.side === 1) { x0 = g.x + 1 - t; x1 = g.x + 1 + t; } else { x0 = g.x - t; x1 = g.x + t; } }
       const pts = [0, tall].flatMap((up) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([px, pz]) => project(q, px, y + up + 0.03, pz)));
       if (pts.some((p) => !p)) return;

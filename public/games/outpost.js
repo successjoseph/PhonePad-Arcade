@@ -40,6 +40,9 @@ GAMES.push({
       cook:      { icon: '🍲', name: 'Cooking station', use: 'on a base: cook meat and make stew',                 slot: 'top',   hp: 20, solid: true,        cost: { stone: 6, wood: 4 }, cat: 'stations', c2: '#d27a52', c3: [0.62, 0.34, 0.26], dir: true },
       plot:      { icon: '🌱', name: 'Planter',    use: 'on a base: grows vegetables, hit it when ripe',           slot: 'top',   hp: 8,  solid: false,       cost: { wood: 3, fiber: 2 }, cat: 'stations', c2: '#6b4a2b', c3: [0.36, 0.24, 0.14] },
       bench:     { icon: '🛠️', name: 'Workbench',  use: 'on a base: craft gear and building parts',                slot: 'top',   hp: 16, solid: true,        cost: { wood: 6, stone: 2 }, cat: 'stations', c2: '#b07d48', c3: [0.62, 0.42, 0.23], dir: true },
+      hut:       { icon: '🛖', name: 'Hut',        use: 'a home for every role: beds, a cooking spot, a well and a guard post. Near water',   slot: 'blueprint', hp: 0, solid: false, cost: {}, cat: 'stations', c2: '#b58a54', c3: [0.5, 0.4, 0.25] },
+      farmlounge: { icon: '🧑‍🌾', name: "Farmers' lounge", use: 'beds for farmers. Within 10 blocks of a planter',        slot: 'blueprint', hp: 0, solid: false, cost: {}, cat: 'stations', c2: '#8fbf5a', c3: [0.4, 0.55, 0.25] },
+      minelounge: { icon: '⛏️', name: "Miners' lounge", use: 'beds for miners, anywhere',                               slot: 'blueprint', hp: 0, solid: false, cost: {}, cat: 'stations', c2: '#9aa0b0', c3: [0.45, 0.47, 0.52] },
       well:      { icon: '🪣', name: 'Well',       use: 'on a base: drink fresh water',                            slot: 'top',   hp: 16, solid: true,        cost: { stone: 6, wood: 4 }, cat: 'stations', c2: '#4cc9f0', c3: [0.18, 0.49, 0.82] },
     };
     const ITEMS = {
@@ -210,7 +213,7 @@ GAMES.push({
     // ---- Loading and saving ----
     function fresh() {
       seed = (Math.random() * 2 ** 31) | 0; time = 20; weather = 'clear'; weatherIn = 120;
-      changed.clear(); regrow = []; builds.clear(); bags = []; chars = {}; stock = {}; custom = null; clan = {}; banned = {}; replan();
+      changed.clear(); regrow = []; builds.clear(); bags = []; chars = {}; stock = {}; custom = null; lounges = []; clan = {}; banned = {}; replan();
       generate();
     }
     function restore(d) {
@@ -229,7 +232,7 @@ GAMES.push({
         if (levels && typeof levels === 'object') b.levels = levels;
         builds.set(i, b);
       }
-      custom = Array.isArray(d.plan) ? d.plan : null; replan();
+      custom = Array.isArray(d.plan) ? d.plan : null; replan(); lounges = Array.isArray(d.lounges) ? d.lounges : [];
       bags = (d.bags || []).filter((b) => b && b.inv);
       bagsRescued = !!d.bagsRescued;
       if (!bagsRescued) { // once: old bags that ended up inside trees or walls are put back on open ground
@@ -270,7 +273,7 @@ GAMES.push({
       return JSON.stringify({
         v: 1, game: 'outpost', seed, time: Math.round(time * 10) / 10, weather, weatherIn: Math.round(weatherIn),
         changed: [...changed].map((i) => [i, nodeT[i], nodeA[i]]), regrow,
-        builds: [...builds].map(([i, b]) => [i, b.k, Math.round(b.hp * 10) / 10, b.n || 1, b.edges && Object.keys(b.edges).length ? b.edges : 0, b.top || 0, b.levels && Object.keys(b.levels).length ? b.levels : 0, b.own || 0]), clan, banned, chestTypes: 1, hostStash, bags, bagsRescued, chars, stock, plan: custom,
+        builds: [...builds].map(([i, b]) => [i, b.k, Math.round(b.hp * 10) / 10, b.n || 1, b.edges && Object.keys(b.edges).length ? b.edges : 0, b.top || 0, b.levels && Object.keys(b.levels).length ? b.levels : 0, b.own || 0]), clan, banned, chestTypes: 1, lounges, hostStash, bags, bagsRescued, chars, stock, plan: custom,
       });
     }
     function save(force) {
@@ -684,6 +687,51 @@ GAMES.push({
 
     // ---- Using what you hold ----
     function aimTile(e, d) { return { x: Math.floor(e.x + Math.cos(e.aim) * d), y: Math.floor(e.y + Math.sin(e.aim) * d) }; }
+    // Whole buildings: placing one outlines all its pieces and the builders put them up. The pieces are ordinary pieces.
+    const BLUEPRINTS = {
+      farmlounge: { w: 4, h: 3, role: 'farmer', door: [1, 2], parts: [['bed', 0, 0], ['bed', 1, 0], ['chest', 3, 0]] },
+      minelounge: { w: 4, h: 3, role: 'miner', door: [1, 2], parts: [['bed', 0, 0], ['bed', 1, 0], ['chest', 3, 0]] },
+      hut: { w: 5, h: 5, role: null, door: [2, 4], parts: [['cook', 0, 0], ['post', 4, 0], ['well', 4, 1], ['bed', 0, 2], ['bed', 0, 3], ['bed', 1, 3]] },
+    };
+    let lounges = []; // where the role buildings stand: their beds belong to that role
+    const roleOfBed = (s) => lounges.find((l) => s.x >= l.x && s.x < l.x + l.w && s.y >= l.y && s.y < l.y + l.h)?.role || null;
+    function blueprintEntries(k, x0, y0, own) {
+      const b = BLUEPRINTS[k], out = [], land = (lx, ly) => terrain[idx(x0 + lx, y0 + ly)] !== WATER;
+      for (let ly = 0; ly < b.h; ly++) for (let lx = 0; lx < b.w; lx++) if (land(lx, ly)) out.push([x0 + lx, y0 + ly, 'base', 1, undefined, 0, 0, own]);
+      for (let ly = 0; ly < b.h; ly++) for (let lx = 0; lx < b.w; lx++) if (land(lx, ly)) {
+        for (const side of [ly === 0 ? 0 : -1, lx === b.w - 1 ? 1 : -1, ly === b.h - 1 ? 2 : -1, lx === 0 ? 3 : -1]) if (side >= 0) out.push([x0 + lx, y0 + ly, side === 2 && lx === b.door[0] && ly === b.door[1] ? 'door' : 'wall', 1, side, 0, 0, own]);
+      }
+      for (const [pk, lx, ly] of b.parts) if (land(lx, ly)) out.push([x0 + lx, y0 + ly, pk, 1, 4, 0, 2, own]);
+      return out;
+    }
+    function blueprintWhy(k, x0, y0) {
+      const b = BLUEPRINTS[k], plan = housePlan();
+      if (!inMap(x0, y0) || !inMap(x0 + b.w - 1, y0 + b.h - 1)) return 'It must fit on the island';
+      let landN = 0;
+      for (let ly = 0; ly < b.h; ly++) for (let lx = 0; lx < b.w; lx++) {
+        const i = idx(x0 + lx, y0 + ly);
+        if (terrain[i] !== WATER) landN++;
+        if (builds.has(i) || plan.some((q) => q.i === i)) return 'Something is already there';
+      }
+      if (landN < b.w * b.h * 0.7) return 'Too much water';
+      const cx = x0 + b.w / 2, cy = y0 + b.h / 2;
+      if (k === 'farmlounge' && !plan.some((q) => q.k === 'plot' && Math.hypot(q.x + 0.5 - cx, q.y + 0.5 - cy) <= 10)) return 'Needs a planter within 10 blocks';
+      if (k === 'hut') {
+        let near = false;
+        for (let y = y0 - 3; y <= y0 + b.h + 2 && !near; y++) for (let x = x0 - 3; x <= x0 + b.w + 2; x++) if (inMap(x, y) && terrain[idx(x, y)] === WATER) { near = true; break; }
+        if (!near) return 'Needs water within 3 blocks';
+      }
+      return '';
+    }
+    function placeBlueprint(p, x0, y0, k) {
+      const why = blueprintWhy(k, x0, y0), say = (m) => hub.tell(p.id, m);
+      if (why) return say(why);
+      const b = BLUEPRINTS[k], entries = blueprintEntries(k, x0, y0, p.acct || p.id);
+      custom = [...housePlan().map(toArr), ...entries]; replan();
+      lounges.push({ x: x0, y: y0, w: b.w, h: b.h, role: b.role });
+      for (const h of heroes.values()) h.job = null;
+      say(`${BUILD[k].name} outlined. The builders will put it up.`); save();
+    }
     const foundationCells = (x, y) => [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];
     // Stairs climb the way you face; chests, ovens and benches turn their front to you.
     const FACE_YOU = new Set(['chest', 'cook', 'bench']);
@@ -740,6 +788,7 @@ GAMES.push({
     function ghost(e) {
       const t = aimTile(e, 1.3), k = e.sel;
       if (!inMap(t.x, t.y) || !BUILD[k]) return null;
+      if (BUILD[k].slot === 'blueprint') { const b = BLUEPRINTS[k], x0 = t.x - (b.w >> 1), y0 = t.y - (b.h >> 1), why = blueprintWhy(k, x0, y0); return { x: x0, y: y0, i: inMap(x0, y0) ? idx(x0, y0) : 0, k, slot: 'blueprint', side: 4, lv: 0, dir: 0, footprint: null, ok: !why, why, level: 0, w: b.w, h: b.h }; }
       const i = idx(t.x, t.y), slot = BUILD[k].slot, side = slot === 'edge' ? sideFacing(e) : 4;
       const lv = (slot === 'floor' || slot === 'roof') ? Math.max(1, e.lv || 0) : (e.lv || 0);
       let why = '';
@@ -800,6 +849,7 @@ GAMES.push({
     function use(e, list) {
       const k = e.inv[e.sel] > 0 || e.sel === 'hand' ? e.sel : 'hand', it = ITEMS[k];
       e.sel = k;
+      if (BUILD[k]?.slot === 'blueprint') return;
       if (it.build) {
         const g = ghost(e);
         e.cool = 0.3;
@@ -1070,6 +1120,7 @@ GAMES.push({
     // PLACE on the map only draws an outline; the bots gather the materials and build it.
     function placeAt(p, x, y, k, side, lv = 0, dir = 0) {
       if (!ready || !inMap(x, y) || !BUILD[k]) return;
+      if (BUILD[k].slot === 'blueprint') return placeBlueprint(p, x, y, k);
       if (dir < 0) { const h = heroOf(p); dir = h ? facingDir(k, h) : 0; } // -1: face the way the piece should
       const slot = BUILD[k].slot, i = idx(x, y), on = builds.get(i), plan = housePlan(), say = (m) => hub.tell(p.id, m), ownKey = p.acct || p.id;
       lv = slot === 'base' ? 0 : (slot === 'floor' || slot === 'roof') ? Math.max(1, lv | 0) : Kit.clamp(lv | 0, 0, MAX_LV);
@@ -1436,7 +1487,8 @@ GAMES.push({
       if (!e.home) e.home = { x: e.x, y: e.y };
       const who = e.follow ? humansOf(list).find((h) => h.key === e.follow) : null, following = !!who;
       const nearH = humansOf(list).filter((h) => h.dead <= 0).sort((a, b) => dist(a, e) - dist(b, e))[0];
-      const lead = who || (e.homed ? e.home : (nearH || e.home)); // a bot with nothing to do stays with whoever is nearest
+      if (e.role !== 'builder' && !e.homed) { const lg = lounges.filter((l) => l.role === e.role).sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))[0]; if (lg) e.home = { x: lg.x + lg.w / 2, y: lg.y + lg.h / 2 }; } // a role with a lounge lives there
+      const lead = who || (e.homed || e.role !== 'builder' ? e.home : (nearH || e.home)); // only builders trail the player; everyone else works round their own home
       if (e.stay) { descend(e); e.holdUntil = time + 1.2; e.job = null; return; } // told to wait here
       if (e.onPost && !onDuty(e)) descend(e);
       if (following && dist(e, lead) > (e.hunting ? 60 : 48)) { Object.assign(e, freeNear(lead.x + Kit.rand(-2, 2), lead.y + Kit.rand(-2, 2))); e.job = null; return; }
@@ -1522,7 +1574,7 @@ GAMES.push({
         const beds = items('bed').filter((s) => !s.lv);
         let own = beds.find((s) => s.pc.w === e.key);
         if (!own) { // claim the nearest bed nobody owns
-          own = beds.filter((s) => !s.pc.w && dist(s, e) < 80).sort((a, b) => dist(a, e) - dist(b, e))[0];
+          own = beds.filter((s) => !s.pc.w && dist(s, e) < 80 && (!roleOfBed(s) || roleOfBed(s) === e.role)).sort((a, b) => dist(a, e) - dist(b, e))[0];
           if (own) own.pc.w = e.key;
         }
         e.bedI = own ? own.i : null;
@@ -2571,7 +2623,7 @@ GAMES.push({
         heroes: [...heroes.values()].map((e) => `${e.p.label}:${e.hp.toFixed(1)}hp ${e.food.toFixed(1)}f ${JSON.stringify(e.inv)} @${e.x.toFixed(1)},${e.y.toFixed(1)}${e.dead > 0 ? ' dead' : ''}`),
         land: terrain ? terrain.filter((t) => t !== WATER).length / (W * H) : 0, snapshot: ready ? snapshot().length : 0,
       }),
-      _test: { use, craft: (p, n) => onButton(p, 'c' + n), heroes, builds, time: (t) => { if (t !== undefined) time = t; return time; }, onDuty, clan, banned, snapshot, restore, ITEMS, RECIPES },
+      _test: { use, lounges: () => lounges, craft: (p, n) => onButton(p, 'c' + n), heroes, builds, time: (t) => { if (t !== undefined) time = t; return time; }, onDuty, clan, banned, snapshot, restore, ITEMS, RECIPES },
     };
   },
 });

@@ -57,6 +57,14 @@ One idea runs through everything below: **the state of an item decides what you 
 - Grows about three minutes (twice as fast in rain or when watered). Pick it when ripe; it is replanted at once.
 - **Farmers** pick ripe planters, water dry ones, and add a foundation and planter next to the farm when the clan has the materials (up to 8 per farm).
 
+## 🏠 Buildings (menu group "homes", with the guard post)
+Placing one outlines the whole building; the builders put it up, paid from the clan stock. They are ordinary pieces afterwards.
+
+- **Farmers' lounge** (4x3): 2 beds and a chest. Must be within 10 blocks of a planter.
+- **Miners' lounge** (4x3): 2 beds and a chest. Anywhere.
+- **Hut** (5x5): 3 beds, a cooking station, a well and a guard post. Needs water within 3 blocks; it may be built around water (water tiles are left out).
+- Beds inside a lounge belong to that role: only farmers sleep in the farmers' lounge. Hut beds are for anyone. A bot takes the nearest bed it may use.
+
 ## 🪣 Well
 - Drink with USE. Bots go there when thirsty.
 
@@ -65,8 +73,8 @@ One idea runs through everything below: **the state of an item decides what you 
 - **Guard** stands on its post. **Hunter** hunts from noon to dusk, far from you, and the catch goes to the clan stock and a food chest. **Cook** cooks. **Farmer** farms.
 - **Builders** build and gather materials. If the clan has no builder, anyone builds. Lumberjacks and miners still gather.
 - Only guards and hunters go looking for a fight; everyone else fights only what is right next to them.
-- A bot with nothing to do follows the nearest player; a bot told to stay stays.
+- **Only builders follow the player.** Every other role works round its own home (its lounge if it has one, else where it was settled), and a bot told to stay stays.
 - Spare attribute points are spent by the bot after 10 game days, for good.
 
 ## Not built
-Campfire fuel, wells running dry, door locks, stew, workbench queue, red map marker for empty night posts.
+Tiredness, campfire fuel, wells running dry, door locks, stew, workbench queue, red map marker for empty night posts.
