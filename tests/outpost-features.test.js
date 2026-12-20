@@ -647,3 +647,14 @@ test('picker keeps moving past a busy bot; demolish takes the floor above first'
   base.demolishAt(host, d.x, d.y, d.side, d.lv);
   assert.ok(v.builds.get(i) && !v.builds.get(i).levels?.[1], 'foundation stays');
 });
+
+test('upgrading a post uses what you carry as well as the clan stock', async () => {
+  const { base, host } = envWithBots(1);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), h = v.heroes.get('p1'), W = v.W, i = (Math.floor(h.y)) * W + Math.floor(h.x) + 3;
+  v.nodeT[i] = 0; v.builds.set(i, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top: { k: 'post', hp: 8, dir: 0 } });
+  v.stock.wood = 4; v.stock.stone = 0; h.inv.wood = 8; h.inv.stone = 12;
+  base.itemAdjust(host, { kind: 'post', i, lv: 0 }, 'up', 1);
+  assert.equal(v.builds.get(i).top.tier, 2);
+  assert.equal(h.inv.wood, 2); assert.equal(h.inv.stone, 2); assert.ok(!v.stock.wood);
+});

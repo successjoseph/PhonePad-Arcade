@@ -511,8 +511,10 @@ GAMES.push({
       else if (row === 'crop') { if ((pc.g || 0) > 0 && (pc.g || 0) < 1) { hub.tell(p.id, 'Growing: wait until it is picked'); return {}; } pc.crop = pc.crop === 'berry' ? 'veg' : 'berry'; }
       else if (row === 'up') {
         if (pc.tier === 2) return {};
-        if ((stock.wood || 0) < 10 || (stock.stone || 0) < 10) { hub.tell(p.id, 'Upgrading needs 10 wood and 10 stone in stock'); return {}; }
-        stock.wood -= 10; stock.stone -= 10; pc.tier = 2; hub.tell(p.id, 'Upgraded to a watchtower: longer reach, and an archer can stand here');
+        const me = heroOf(p), have = (k) => (stock[k] || 0) + (me?.inv?.[k] || 0);
+        if (have('wood') < 10 || have('stone') < 10) { hub.tell(p.id, `Upgrading needs 10 wood and 10 stone (you and the clan have ${have('wood')} wood, ${have('stone')} stone)`); return {}; }
+        for (const k of ['wood', 'stone']) { const fromStock = Math.min(10, stock[k] || 0); stock[k] = (stock[k] || 0) - fromStock; if (10 - fromStock) me.inv[k] -= 10 - fromStock; if (!stock[k]) delete stock[k]; if (me?.inv && !me.inv[k]) delete me.inv[k]; }
+        pc.tier = 2; hub.tell(p.id, 'Upgraded to a watchtower: longer reach, and an archer can stand here');
       }
       else if (row === 'sh') {
         const nx = cyc(SHIFTS, pc.sh || 'both', d), clash = pc.w && busyAt(pc.w, pc, nx, 'work');
