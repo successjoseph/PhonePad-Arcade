@@ -745,3 +745,37 @@ test('a builder far from a full chest fetches from it instead of cutting trees',
   for (let k = 0; k < 900 && chest.inv.wood === 5000; k++) { base.update(0.1); h.hp = 10; h.food = 10; h.thirst = 10; b.hp = 10; b.food = 10; b.thirst = 10; v.mobs.length = 0; }
   assert.ok(chest.inv.wood < 5000, 'the builder went to the chest for wood');
 });
+
+test('a wall blocks a guard\'s sight; a hut turns so its door faces you', async () => {
+  const { base } = envWithBots(1);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), W = v.W, h = v.heroes.get('p1');
+  const x = Math.floor(h.x), y = Math.floor(h.y);
+  for (let k = 0; k < 4; k++) v.builds.delete(y * W + x + k);
+  assert.equal(base._test.lineClear({ x: x + 0.5, y: y + 0.5 }, { x: x + 3.5, y: y + 0.5 }), true, 'open ground is clear');
+  v.builds.set(y * W + x + 1, { k: 'base', hp: 20, n: 1, edges: { 3: { k: 'wall', hp: 8, n: 1 } }, levels: {} });
+  assert.equal(base._test.lineClear({ x: x + 0.5, y: y + 0.5 }, { x: x + 3.5, y: y + 0.5 }), false, 'a wall between blocks it');
+  const a = base._test.bpOf('hut', 0), b = base._test.bpOf('hut', 1);
+  assert.equal(a.doorSide, 2); assert.equal(JSON.stringify(a.door), '[2,4]');
+  assert.equal(b.doorSide, 3); assert.equal(JSON.stringify(b.door), '[0,2]');
+  assert.equal(JSON.stringify(b.parts.find(([k]) => k === 'well').slice(1)), '[3,4]');
+});
+
+test('a cook makes stew from the chests; gatherers rest when the clan holds enough', async () => {
+  const { base } = envWithBots(2);
+  await sleepMs(); base.update(0.016);
+  const v = base.view(), W = v.W, h = v.heroes.get('p1'), bx = Math.floor(h.x), by = Math.floor(h.y);
+  const put = (x, y, top) => { const i = y * W + x; v.builds.set(i, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top }); v.nodeT[i] = 0; return i; };
+  const ch = put(bx + 3, by + 3, { k: 'chest', hp: 8, dir: 0, type: 'food', inv: { meat: 4, berry: 8 } });
+  put(bx + 4, by + 3, { k: 'cook', hp: 20, dir: 0 });
+  const cook = v.heroes.get('#b1'); cook.role = 'cook'; Object.assign(cook, { x: bx + 3.5, y: by + 4.5 });
+  for (let k = 0; k < 150; k++) { base.update(0.1); h.hp = 10; h.food = 10; h.thirst = 10; cook.hp = 10; cook.food = 10; cook.thirst = 10; v.mobs.length = 0; }
+  const inv = v.builds.get(ch).top.inv;
+  assert.ok((inv.stew || 0) >= 1, 'the cook made stew: ' + JSON.stringify(inv));
+  // a lumberjack leaves the trees alone once the clan holds plenty of wood
+  const lj = v.heroes.get('#b2'); lj.role = 'lumberjack';
+  const chest2 = put(bx - 3, by - 3, { k: 'chest', hp: 8, dir: 0, type: 'materials', inv: { wood: 600 } });
+  v.stock.wood = 0;
+  for (let k = 0; k < 200; k++) { base.update(0.1); h.hp = 10; h.food = 10; h.thirst = 10; lj.hp = 10; lj.food = 10; lj.thirst = 10; v.mobs.length = 0; }
+  assert.ok(base._test.clanTotal('wood', lj) <= 600, 'it did not cut more wood: ' + base._test.clanTotal('wood', lj));
+});

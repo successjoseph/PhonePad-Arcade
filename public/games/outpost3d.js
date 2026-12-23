@@ -63,7 +63,14 @@ GAMES.push({
     let wasNight = null;
     // Small sounds from the laptop: a thud when someone is hurt, a tock when something is built, a pop for pickups, a chime at dusk.
     let ac = null, lastRev = -1, seenFloat = 0;
+    const lastPos = new Map(), visAim = new Map();
     const wake = () => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch {} };
+    addEventListener('keydown', (ev) => { // the laptop keyboard names the item whose card is open on the name row
+      const p = hub.list().find((x) => x.id === hub.hostId), q = p && st(p);
+      if (!q || !q.orders || !q.item || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const card = base.itemCard(q.item, p); if (!card || card.rows[q.cur]?.k !== 'name') return;
+      if (ev.key === 'Backspace' || ev.key.length === 1) { base.itemRename(p, q.item, ev.key); ev.preventDefault(); }
+    });
     addEventListener('keydown', wake); addEventListener('pointerdown', wake);
     function beep(freq, dur = 0.12, type = 'sine', vol = 0.06, slide = 0) {
       if (!ac || ac.state !== 'running') return;
@@ -73,6 +80,18 @@ GAMES.push({
       o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
     }
     function sounds(w) {
+      const me = w.present.find((o) => !o.p.bot);
+      if (me && ac && ac.state === 'running') { // footsteps and blows of whoever is close, crickets at night
+        for (const o of w.present) {
+          const d = Math.hypot(o.x - me.x, o.y - me.y); if (d > 11 || o.dead > 0) continue;
+          const L = lastPos.get(o.p.id) || { x: o.x, y: o.y, s: 0, sw: 0 }, vol = (1 - d / 11) ** 2;
+          L.s += Math.hypot(o.x - L.x, o.y - L.y);
+          if (L.s > 1.1) { L.s = 0; beep(85 + Math.random() * 40, 0.05, 'triangle', 0.045 * vol, -30); }
+          if (o.swing > 0.1 && !L.sw) beep(o.sel === 'sword' ? 190 : 130, 0.07, 'square', 0.07 * vol, -90);
+          L.sw = o.swing > 0.1 ? 1 : 0; L.x = o.x; L.y = o.y; lastPos.set(o.p.id, L);
+        }
+        if (w.clock >= 290 && w.clock < 405 && Math.random() < 0.03) beep(3300 + Math.random() * 300, 0.06, 'sine', 0.012);
+      }
       if (w.buildRev !== lastRev) { if (lastRev >= 0) beep(220, 0.08, 'square', 0.04, -80); lastRev = w.buildRev; }
       const n = w.floaters.length; if (n > seenFloat) { const f = w.floaters[n - 1]; if (/^[+]/.test(f.text || '')) beep(660, 0.09, 'triangle', 0.05, 220); } seenFloat = n;
     }
@@ -131,7 +150,8 @@ GAMES.push({
     }
     const BOT_ATTR = [['str', '💪', 'STR', 'hits harder'], ['agi', '🏃', 'AGI', 'shoots and works faster'], ['end', '❤️', 'END', 'hungers slower'], ['wit', '🧠', 'WIT', 'cooks, builds faster'], ['lck', '🍀', 'LCK', 'double hauls']];
     const botRows = (e) => ['role', ...BOT_ATTR.map((a) => a[0]), 'post', 'follow', ...(e.p.id === hub.hostId ? ['banish'] : [])];
-    const ROLE_PERKS = { builder: ['Rebuilds anything missing by itself', 'Builds 30% faster'], guard: ['Stands the post you give it', 'Hungers faster'], hunter: ['Archer: shoots from range, hunts wolves', 'Sleeps mornings, out at noon', 'Hungers faster'], cook: ['Cooks the raw meat in chests', 'Hungers slower'], farmer: ['Picks and replants its farm', 'Luck doubles hauls'], lumberjack: ['Chops 30% faster'], miner: ['Mines 30% faster'] };
+    const ROLE_PERKS0 = { builder: ['Rebuilds anything missing by itself', 'Builds 30% faster'], guard: ['Stands the post you give it', 'Hungers faster'], hunter: ['Archer: shoots from range, hunts wolves', 'Sleeps mornings, out at noon', 'Hungers faster'], cook: ['Cooks the raw meat in chests', 'Hungers slower'], farmer: ['Picks and replants its farm', 'Luck doubles hauls'], lumberjack: ['Chops 30% faster'], miner: ['Mines 30% faster'] };
+    const ROLE_PERKS = { ...ROLE_PERKS0, cook: ['Cooks raw meat and makes stew from the chests', 'Sometimes cooks an extra portion', 'Hungers slower'], farmer: ['Picks and replants its farm, takes over farms nobody tends', 'Picks one extra per harvest', 'Luck doubles hauls'], lumberjack: ['Chops 30% faster', 'One haul in four is doubled'], miner: ['Mines 30% faster', 'One haul in four is doubled'] };
     const FOLLOW_TXT = ['🤝 Follows you', '🚶 Stays with whoever is near', '📍 Works here', '✋ Waits here'];
     function ordersList(v, e, t) { // only players are listed here; a bot has its own card
       return t && !t.p.bot && e.p.id === hub.hostId ? [{ act: 'ban', icon: '🚫', name: 'Banish ' + t.p.label }] : [];
@@ -709,9 +729,10 @@ GAMES.push({
             const X = x + 0.5, Z = y + 0.5, G = height(v, X, Z) - 0.05, t = v.nodeT[i];
             if (t === TREE) {
               const k = 0.85 + ((i * 37) % 10) / 30;
+              const sway = Math.sin(performance.now() / 900 + i * 0.7) * 0.04;
               box(X, G, Z, 0.24, 0.9 * k, 0.24, [0.36, 0.24, 0.13]);
-              cone(X, G + 0.7 * k, Z, 0.7 * k, 1.3 * k, [0.14, 0.36, 0.17]);
-              cone(X, G + 1.35 * k, Z, 0.52 * k, 1.1 * k, [0.18, 0.46, 0.21]);
+              cone(X + sway * 0.6, G + 0.7 * k, Z, 0.7 * k, 1.3 * k, [0.14, 0.36, 0.17]);
+              cone(X + sway, G + 1.35 * k, Z, 0.52 * k, 1.1 * k, [0.18, 0.46, 0.21]);
             } else if (t === ROCK || t === ORE) {
               cone(X, G, Z, 0.55, 0.75, [0.55, 0.56, 0.62], 5);
               if (t === ORE) { box(X + 0.22, G + 0.3, Z + 0.1, 0.18, 0.18, 0.18, [0.95, 0.65, 0.2]); box(X - 0.2, G + 0.2, Z - 0.2, 0.18, 0.18, 0.18, [0.95, 0.65, 0.2]); }
@@ -750,7 +771,7 @@ GAMES.push({
         for (const side of [-0.22, 0.22]) { const [ex, ez] = at(r * 1.72, side * r); box(ex, g + 0.35 + r * 1.15, ez, 0.07, 0.07, 0.07, eye, w.dir); }
       }
       for (const e of v.present) {
-        const g = height(v, e.x, e.y, e.lv || 0) + (e.alt || 0), w = gait(e), a = e.aim, c = Math.cos(a), s = Math.sin(a);
+        const g = height(v, e.x, e.y, e.lv || 0) + (e.alt || 0), w = gait(e), a = smoothAim(e), c = Math.cos(a), s = Math.sin(a);
         if (e.dead > 0) { box(e.x, g, e.y, 1.1, 0.25, 0.45, [0.4, 0.4, 0.45], a); continue; }
         const col = e.hurt > 0 && Math.floor(e.hurt * 12) % 2 ? [1, 1, 1] : rgb(e.p.color), skin = [0.93, 0.74, 0.58];
         const at = (f, side) => [e.x + c * f - s * side, e.y + s * f + c * side];
@@ -763,6 +784,16 @@ GAMES.push({
         const [rx, rz] = at(reach, 0.33); box(rx, g + (e.swing > 0 ? 0.75 : 0.6), rz, e.swing > 0 ? 0.45 : 0.16, 0.14, 0.13, skin, a);
         const held = { axe: [0.7, 0.72, 0.8], pick: [0.6, 0.62, 0.68], spear: [0.65, 0.46, 0.25], sword: [0.85, 0.9, 1], torch: [3, 2.7, 2.15] }[e.sel];
         if (held) { const [tx, tz] = at(reach + 0.2, 0.33); box(tx, g + 0.65, tz, 0.09, e.sel === 'spear' ? 1 : 0.55, 0.09, held); }
+      }
+      { // butterflies by day, fireflies at night, drifting round each viewer
+        const T = performance.now() / 1000, dark = v.clock >= 290 && v.clock < 405;
+        if (dark || v.weather !== 'rain' && v.weather !== 'storm') for (const c of centres) for (let k = 0; k < 7; k++) {
+          const ph = T * (0.25 + k * 0.03) + k * 1.9 + c.x * 0.1, rr = 3 + 6 * ((k * 37) % 7) / 7, bx = c.x + Math.cos(ph) * rr, bz = c.y + Math.sin(ph * 0.83) * rr;
+          if (bx < 0 || bz < 0 || bx >= v.W || bz >= v.H || v.terrain[Math.floor(bz) * v.W + Math.floor(bx)] === 0) continue;
+          const gy = height(v, bx, bz) + 0.7 + (k % 3) * 0.35 + Math.sin(T * 2.5 + k) * 0.18;
+          if (dark) box(bx, gy, bz, 0.05, 0.05, 0.05, Math.sin(T * 3 + k * 2) > -0.3 ? [2.8, 2.5, 0.7] : [0.2, 0.2, 0.1]);
+          else box(bx, gy, bz, 0.04 + Math.abs(Math.sin(T * 13 + k)) * 0.12, 0.02, 0.07, k % 2 ? [1, 0.75, 0.2] : [0.95, 0.45, 0.75], ph);
+        }
       }
       for (const b of v.bags) { const gy = height(v, b.x, b.y); box(b.x, gy, b.y, 0.45, 0.35, 0.35, [0.75, 0.5, 0.2]); box(b.x, gy + 0.4, b.y, 0.12, 5, 0.12, [2.4, 2, 0.6]); } // a gold beam marks it
       staticVerts = [...visibleChunks].reduce((sum, ch) => sum + ch.count, 0);
@@ -937,6 +968,12 @@ GAMES.push({
     }
     // Tiny top-down map of what's around you (the way you face is up).
     let mapPic = null, mapSeed = null;
+    function smoothAim(e) { // bots turn gradually instead of snapping
+      if (!e.p.bot) return e.aim;
+      let a = visAim.get(e.p.id); const t = e.aim;
+      if (a === undefined) a = t; else a += Math.atan2(Math.sin(t - a), Math.cos(t - a)) * 0.2;
+      visAim.set(e.p.id, a); return a;
+    }
     function minimap(ctx, v, q) {
       if (mapSeed !== v.seed) {
         mapSeed = v.seed;
@@ -952,7 +989,7 @@ GAMES.push({
       ctx.translate(mx + size / 2, my + size / 2); ctx.rotate(-e.aim - Math.PI / 2); ctx.translate(-mx - size / 2, -my - size / 2);
       ctx.imageSmoothingEnabled = false; ctx.drawImage(mapPic, X(0), Y(0), v.W * k, v.H * k); ctx.imageSmoothingEnabled = true;
       const dots = [null, '#1d4a22', '#b4b8c4', '#e8a33d', '#8a6cff'], made = { fence: '#a57b45', post: '#c9a25f', cook: '#d27a52', wall: '#7a5230', door: '#e0a458', stonewall: '#d0d3dd', fire: '#ff9f1c', bed: '#e04858', base: '#a07a4a', stonebase: '#9aa0b0' };
-      const pad = span / 4;
+      const pad = span / 4, empties = [];
       for (let y = Math.max(0, Math.floor(y0 - pad)); y < Math.min(v.H, y0 + span + pad); y++)
         for (let x = Math.max(0, Math.floor(x0 - pad)); x < Math.min(v.W, x0 + span + pad); x++) {
           const i = y * v.W + x, b = v.builds.get(i);
@@ -960,7 +997,9 @@ GAMES.push({
           ctx.fillStyle = b ? made[b.k] : dots[v.nodeT[i]];
           const s = b ? k : k * 0.7;
           ctx.fillRect(X(x + 0.5) - s / 2, Y(y + 0.5) - s / 2, s, s);
+          if (b?.top?.k === 'post' && !b.top.w) empties.push([x, y]);
         }
+      if (v.clock >= 290 && v.clock < 405) { ctx.strokeStyle = '#ff3355'; ctx.lineWidth = 2; for (const [x, y] of empties) { ctx.beginPath(); ctx.arc(X(x + 0.5), Y(y + 0.5), k * 1.3 + Math.sin(performance.now() / 200) * 1.2, 0, Kit.TAU); ctx.stroke(); } } // nobody is watching this post tonight
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 1;
       for (const b of v.house) if (Math.abs(b.x - e.x) < span * 0.75 && Math.abs(b.y - e.y) < span * 0.75) ctx.strokeRect(X(b.x), Y(b.y), k, k);
       const dot = (x, y, r, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X(x), Y(y), r, 0, Kit.TAU); ctx.fill(); };

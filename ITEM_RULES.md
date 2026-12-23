@@ -91,19 +91,16 @@ Placing one outlines the whole building; the builders put it up, paid from the c
 - Is never called back to the player while there is work. With no work it follows the player and gathers nothing.
 - Time allowed for a far job grows with its distance, so a long walk is not given up on.
 
-### The rest (what each should do, and what it changes)
-
-**Lumberjack** - keeps wood in the clan. Should work towards a wood target (suggested 200 in stock plus chests) over the whole island, always cutting the tree nearest to where it stands, preferring trees near the base. Today it only gathers near the player and only when something is short. Effect of the connected chests: no shuttling, so nearly all its time is cutting. Improvement: it stops when the target is met, so it is not out in the dark for nothing, and it sleeps at night with the others.
-
-**Miner** - same for stone (target 200) and metal (target 50), needs a pickaxe, goes to ore and rock anywhere on the island. Improvement: when metal is short because guards need armour, metal comes first.
-
-**Farmer** - looks after every farm it owns, wherever it is: plants new planters next to a farm, waters dry ones, picks ripe ones, stores the vegetables. Takes over any farm nobody owns. Improvements: keeps planting while food (stock plus chests) is under a target; waters in the morning so growth is doubled by midday.
-
-**Cook** - cooks all raw meat in the connected chests at its station (a campfire if there is no station) and stores the cooked meat. Improvement: no need to stand near any chest. When food is short and berries exist, makes the berries last by cooking the oldest first.
-
-**Hunter** - hunts from noon to dusk anywhere on the island, in a different direction each day, shoots from range, stores the meat at once. Improvements: stops when food is above a target so the deer are not wiped out; at night waits beside the nearest guard post instead of wandering; drops the hunt when a wolf is closer than the deer.
-
-**Guard** - stands on its post on its shift. Improvements: when a post is attacked, the nearest guards from other posts come to help and then go back; an off-duty guard with no bed sleeps by its own post; armour is made and mended from the connected chests.
+### The rest (built)
+- **Day routine:** at midday non-fighters stop, eat and rest at home. In the last stretch before night they go to their bed (awake until dark). At night they sleep.
+- **Lumberjack and miner:** work the whole island, and rest once the clan holds 400 wood, 300 stone, 80 metal. One haul in four is doubled.
+- **Farmer:** picks one extra per harvest; takes over any farm whose farmer is gone or no longer a farmer.
+- **Cook:** at its station makes stew (meat plus two berries) and cooks the raw meat of every connected chest. Sometimes an extra portion.
+- **Hunter:** hunts from noon, but not while the clan holds 60 food or more. At night waits beside the nearest guard post.
+- **Guard:** cannot see through walls (unless up on a post). A guard on duty runs to help any manned post under attack. Revived bots wake in their own bed.
+- **Blueprints turn:** the door faces you when you place a hut or lounge.
+- **Names:** with a card open on the Name row, type on the laptop keyboard.
+- **Map:** posts nobody holds show a red ring at night.
 
 ### What this changes in what they do now
 - Chest crowding and shuttling disappear. Gatherers and builders spend their time on the work.
