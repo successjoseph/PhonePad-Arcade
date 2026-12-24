@@ -38,6 +38,7 @@
     <input id="pass" type="password" placeholder="Password" autocomplete="current-password">
     <button class="primary" id="go">Sign in</button>
     <button class="link" id="swap">New here? Make a player</button>
+    <button id="solo0">Play on this phone</button>
   </section>
   <section id="sHome" hidden>
     <div class="muted" id="hi"></div>
@@ -84,7 +85,7 @@
   $('pairBtn').onclick = async () => {
     try { $('err').textContent = ''; await Isle.pair.claim($('code').value); location.href = '/pad.html'; } catch (e) { fail(e); }
   };
-  $('solo').onclick = () => { location.href = '/index.html?solo=1'; };
+  $('solo').onclick = $('solo0').onclick = () => { location.href = '/index.html?solo=1'; };
   $('out').onclick = async () => { await Isle.auth.signOut(); boot(); };
   boot();
 </script>

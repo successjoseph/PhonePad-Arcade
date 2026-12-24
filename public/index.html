@@ -67,6 +67,7 @@
   .dot.on { background: var(--accent); }
   #play { position: fixed; inset: 0; display: none; }
   #play canvas { display: block; width: 100%; height: 100%; }
+  #corner[hidden] { display: none; }
   #corner { position: absolute; top: 8px; right: 10px; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; text-align: right; }
   #miniQr { border-radius: 4px; }
   @media (max-width: 900px) { #menu { grid-template-columns: 1fr; padding: 24px 16px; gap: 24px; } }
@@ -477,7 +478,10 @@
     });
     GAMES.engine = GAMES.splice(GAMES.findIndex((g) => g.id === 'outpost'), 1); // the flat island is the engine under Islemates, not a game of its own
     if (!Isle.mode('game') && location.protocol === 'https:') { location.replace('/go.html'); return; } // online and not paired yet
-    if (Isle.mode('game') === 'solo') Isle.mountSolo(); // game and controller on this one phone
+    if (Isle.mode('game') === 'solo') { // game and controller on this one phone: no menu, straight into the island
+      Isle.mountSolo();
+      const go = setInterval(() => { if (current || currentDef) return clearInterval(go); if (hub.list().some((p) => p.connected)) { clearInterval(go); start(0); } }, 200);
+    }
     renderCards(); connect(); refreshAddress(); setInterval(refreshAddress, 3000);
     Loading.hide();
   })();
