@@ -67,7 +67,7 @@
   .dot.on { background: var(--accent); }
   #play { position: fixed; inset: 0; display: none; }
   #play canvas { display: block; width: 100%; height: 100%; }
-  #corner[hidden] { display: none; }
+  #corner[hidden], .card[hidden] { display: none; }
   #corner { position: absolute; top: 8px; right: 10px; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; text-align: right; }
   #miniQr { border-radius: 4px; }
   @media (max-width: 900px) { #menu { grid-template-columns: 1fr; padding: 24px 16px; gap: 24px; } }
@@ -347,6 +347,7 @@
       $('cards').appendChild(b);
     });
     const a = document.createElement('button');
+    a.hidden = Isle.mode('game'); // sign-ins and PIN resets only exist on the local server
     a.className = 'card acct'; a.dataset.nav = ''; a.dataset.key = 'acct';
     a.innerHTML = '<div class="icon">👥</div><h2>Players</h2><p>Everyone who has signed in, and PIN resets.</p><span class="tag">Accounts</span>';
     a.onclick = openAccounts;
