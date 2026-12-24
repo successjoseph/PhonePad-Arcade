@@ -68,7 +68,7 @@
       seen.set(id, Date.now());
       if (m.t === 'in') s.emit({ t: 'in', id, x: num(m.x), y: num(m.y), x2: num(m.x2), y2: num(m.y2) });
       else if (m.t === 'btn' && /^[a-z0-9:_]{1,24}$/.test(m.b)) s.emit({ t: 'btn', id, b: m.b });
-      else if (m.t === 'view') s.emit({ t: 'view', id, x: within(m.x, 0, 512), y: within(m.y, 0, 512), z: within(m.z, 8, 160) });
+      else if (m.t === 'view') s.emit({ t: 'view', id, x: within(m.x, 0, 512), y: within(m.y, 0, 512), z: within(m.z, 8, 400) });
       else if (m.t === 'signout') drop(id);
     });
     const timer = setInterval(() => { for (const [id, at] of seen) if (Date.now() - at > 7000) drop(id); }, 2000);

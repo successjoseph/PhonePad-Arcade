@@ -226,14 +226,14 @@ GAMES.push({
         return true;
       }
       if (b === 'qty') { if (s.bag) s.qty = s.qty === 10 ? 100 : s.qty === 100 ? 'all' : 10; return true; }
-      if (b === 'zoomout') { if (s.map && s.view) s.view.z = Kit.clamp(s.view.z * 1.33, 10, 130); return true; }
+      if (b === 'zoomout') { if (s.map && s.view) s.view.z = Kit.clamp(s.view.z * 1.33, 10, 400); return true; }
       if (b === 'orders') {
         const t = e && targetOf(v, e), it = !t && e ? base.itemLooked(e, yawOf(p)) : null;
         if (t) { s.target = t.key; s.item = null; s.fromClan = false; s.pend = null; if (t.p.bot) base.botOpen(t.key); menu(p, 'orders'); } else if (it) { s.item = it; s.pend = null; s.target = null; menu(p, 'orders'); }
         return true;
       }
       if (b === 'map') { // the small square button: opens and closes the big map
-        if (!s.map && e) { s.view = { x: e.x, y: e.y, z: 40 }; s.mapIn = 0; }
+        if (!s.map && e) { s.view = { x: e.x, y: e.y, z: 60 }; s.mapIn = 0; }
         menu(p, s.map || !e ? null : 'map');
         return true;
       }
@@ -277,7 +277,7 @@ GAMES.push({
         }
         else if (s.map && s.view) {
           const step = s.view.z * 0.18;
-          if (b === 'enter') s.view.z = Kit.clamp(s.view.z * 0.75, 10, 130);
+          if (b === 'enter') s.view.z = Kit.clamp(s.view.z * 0.75, 10, 400);
           else { s.view.x = Kit.clamp(s.view.x + ({ left: -step, right: step }[b] || 0), 0, v.W); s.view.y = Kit.clamp(s.view.y + ({ up: -step, down: step }[b] || 0), 0, v.H); }
         }
         else if (s.design) { // A places an outline where you look; the red button removes (after a confirm on the phone)
@@ -1017,13 +1017,15 @@ GAMES.push({
       if (a === undefined) a = t; else a += Math.atan2(Math.sin(t - a), Math.cos(t - a)) * 0.2;
       visAim.set(e.p.id, a); return a;
     }
+    function ensureMapPic(v) {
+      if (mapSeed === v.seed && mapPic && mapPic.width === v.W) return;
+      mapSeed = v.seed;
+      mapPic = document.createElement('canvas'); mapPic.width = v.W; mapPic.height = v.H;
+      const g = mapPic.getContext('2d'), cols = ['#1b3a6b', '#c9b27a', '#4f8a43', '#3a6b35', '#77776c'];
+      for (let y = 0; y < v.H; y++) for (let x = 0; x < v.W; x++) { g.fillStyle = cols[v.terrain[y * v.W + x]]; g.fillRect(x, y, 1, 1); }
+    }
     function minimap(ctx, v, q) {
-      if (mapSeed !== v.seed) {
-        mapSeed = v.seed;
-        mapPic = document.createElement('canvas'); mapPic.width = v.W; mapPic.height = v.H;
-        const g = mapPic.getContext('2d'), cols = ['#1b3a6b', '#c9b27a', '#4f8a43', '#3a6b35', '#77776c'];
-        for (let y = 0; y < v.H; y++) for (let x = 0; x < v.W; x++) { g.fillStyle = cols[v.terrain[y * v.W + x]]; g.fillRect(x, y, 1, 1); }
-      }
+      ensureMapPic(v);
       const size = q.w < 700 || q.h < 400 ? 100 : 140, span = 32, k = size / span, e = q.e;
       const mx = q.x + 10, my = q.y + 44, x0 = e.x - span / 2, y0 = e.y - span / 2;
       const X = (x) => mx + (x - x0) * k, Y = (y) => my + (y - y0) * k;
@@ -1129,7 +1131,7 @@ GAMES.push({
     }
     // One letter per square: ground type and what's on it. The phone draws the same letters.
     const MADE = { plot: 20, fence: 5, post: 18, cook: 19, wall: 5, stonewall: 6, door: 7, bed: 8, fire: 9, base: 11, stonebase: 12, bench: 13, well: 14, floor: 15, roof: 16, stairs: 17 };
-    function onView(p, m) { const s = st(p); if (s.map) s.view = { x: m.x, y: m.y, z: m.z }; }
+    function onView(p, m) { const s = st(p), v = base.view(); if (s.map) s.view = { x: Kit.clamp(m.x, 0, v.W), y: Kit.clamp(m.y, 0, v.H), z: Kit.clamp(m.z, 10, 400) }; }
     // The laptop shows the same spot and zoom as the phone.
     function mapPanel(ctx, v, q, s) {
       const px = q.x + 12, py = q.y + 12, pw = q.w - 24, ph = q.h - 24, cell = pw / s.view.z;
@@ -1139,7 +1141,14 @@ GAMES.push({
       const ground = ['#1b3a6b', '#8f8058', '#3f6b36', '#2f562b', '#5d5d55'];
       const on = [null, '#163c1b', '#c3c7d2', '#e8a33d', '#a78bff', '#8a5a30', '#b9bdca', '#e0a458', '#e04858', '#ff9f1c', null, '#a07a4a', '#9aa0b0', '#b07d48', '#4cc9f0', '#c29354', '#8f4738', '#b07d48', '#c9a25f', '#d27a52', '#6b4a2b'];
       const planned = new Set(v.house.map((b) => b.i));
-      for (let y = Math.max(0, Math.floor(y0)); y < Math.min(v.H, y0 + ph / cell); y++)
+      if (cell < 4) { // zoomed far out: paint the whole picture of the world at once, then mark the buildings
+        ensureMapPic(v);
+        ctx.fillStyle = ground[0]; ctx.fillRect(px, py, pw, ph);
+        ctx.imageSmoothingEnabled = false; ctx.drawImage(mapPic, px + (0 - x0) * cell, py + (0 - y0) * cell, v.W * cell, v.H * cell); ctx.imageSmoothingEnabled = true;
+        ctx.fillStyle = '#e8a33d';
+        for (const [i] of v.builds) ctx.fillRect(px + ((i % v.W) - x0) * cell - 1, py + (Math.floor(i / v.W) - y0) * cell - 1, Math.max(3, cell), Math.max(3, cell));
+      }
+      else for (let y = Math.max(0, Math.floor(y0)); y < Math.min(v.H, y0 + ph / cell); y++)
         for (let x = Math.max(0, Math.floor(x0)); x < Math.min(v.W, x0 + pw / cell); x++) {
           const i = y * v.W + x, b = v.builds.get(i), X = px + (x - x0) * cell, Y = py + (y - y0) * cell;
           ctx.fillStyle = ground[v.terrain[i]]; ctx.fillRect(X, Y, cell + 0.5, cell + 0.5);

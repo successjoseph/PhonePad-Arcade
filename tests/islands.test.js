@@ -46,7 +46,7 @@ test('a boulder holds stones that grow back, vanishes when empty, and returns em
     if (v.terrain[i - 1] && v.terrain[i - 1] !== 0 && !v.nodeT[i - 1]) at = i;
   }
   assert.ok(at > 0); const bx = (at % v.W) - 1, by = Math.floor(at / v.W);
-  Object.assign(h, { x: bx + 0.5, y: by + 0.5, aim: 0, sel: 'hand', cool: 0, lv: 0 }); v.mobs.length = 0;
+  Object.assign(h, { x: bx + 0.5, y: by + 0.5, aim: 0, sel: 'hand', cool: 0, lv: 0, thirst: 10 }); v.mobs.length = 0;
   T.use(h, list);
   assert.equal(h.inv.stone, 1); assert.equal(v.nodeA[at], 39);
   for (let k = 0; k < 7; k++) env.base.update(1);

@@ -5,11 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0d0f1c">
 <title>Islemates</title>
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/art/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/art/apple-touch-icon.png">
+<meta property="og:title" content="Islemates">
+<meta property="og:description" content="Survive, build and sail between islands with your clan.">
+<meta property="og:image" content="https://islemates.vercel.app/art/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   :root { --c: #7cf0c5; --bg: #0d0f1c; --panel: #161a2e; --line: #2a3050; --text: #eef0ff; --muted: #9aa0c3; --bad: #ff8a9b; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font: 17px/1.4 system-ui, sans-serif; }
+  html, body { margin: 0; min-height: 100%; background: linear-gradient(rgba(13,15,28,.7), rgba(13,15,28,.9)), url(/art/bg.jpg) center / cover fixed, var(--bg); color: var(--text); font: 17px/1.4 system-ui, sans-serif; }
   main { width: min(92vw, 400px); margin: 0 auto; padding: 36px 0 40px; display: flex; flex-direction: column; gap: 12px; }
   h1 { margin: 0 0 6px; font-size: 34px; text-align: center; }
   input { width: 100%; height: 54px; border-radius: 14px; border: 2px solid var(--line); background: var(--panel); color: var(--text); font: 18px system-ui; padding: 0 14px; }
@@ -26,7 +31,7 @@
 </head>
 <body>
 <main>
-  <h1>Islemates</h1>
+  <img src="/art/logo.png" alt="Islemates" style="width:min(240px,60vw);height:auto;margin:0 auto 6px">
   <section id="sIn" hidden>
     <input id="name" placeholder="Name" maxlength="12" autocomplete="nickname" hidden>
     <input id="email" type="email" placeholder="Email" autocomplete="email">

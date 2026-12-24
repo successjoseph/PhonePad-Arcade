@@ -280,7 +280,7 @@ GAMES.push({
     // ---- Loading and saving ----
     function fresh() {
       seed = (Math.random() * 2 ** 31) | 0; time = 20; weather = 'clear'; weatherIn = 120; setGen(2);
-      changed.clear(); regrow = []; builds.clear(); bags = []; chars = {}; stock = {}; custom = null; lounges = []; clan = {}; banned = {}; replan();
+      changed.clear(); regrow = []; builds.clear(); bags = []; chars = {}; stock = {}; custom = []; lounges = []; // no starter house outline: you plan what you want clan = {}; banned = {}; replan();
       generate();
     }
     function restore(d) {
@@ -2837,7 +2837,7 @@ GAMES.push({
         heroes: [...heroes.values()].map((e) => `${e.p.label}:${e.hp.toFixed(1)}hp ${e.food.toFixed(1)}f ${JSON.stringify(e.inv)} @${e.x.toFixed(1)},${e.y.toFixed(1)}${e.dead > 0 ? ' dead' : ''}`),
         land: terrain ? terrain.filter((t) => t !== WATER).length / (W * H) : 0, snapshot: ready ? snapshot().length : 0,
       }),
-      _test: { use, lineClear, bpOf, clanTotal, lounges: () => lounges, clearPlan: () => { custom = []; replan(); }, craft: (p, n) => onButton(p, 'c' + n), heroes, builds, time: (t) => { if (t !== undefined) time = t; return time; }, onDuty, clan, banned, snapshot, restore, ITEMS, RECIPES },
+      _test: { starterPlan: () => { custom = null; replan(); }, use, lineClear, bpOf, clanTotal, lounges: () => lounges, clearPlan: () => { custom = []; replan(); }, craft: (p, n) => onButton(p, 'c' + n), heroes, builds, time: (t) => { if (t !== undefined) time = t; return time; }, onDuty, clan, banned, snapshot, restore, ITEMS, RECIPES },
     };
   },
 });

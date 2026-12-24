@@ -583,7 +583,7 @@ test('a builder with nothing to build mends a damaged piece', async () => {
 
 test('lounges and huts: placed as outlines, constraints checked, role beds, only builders follow', async () => {
   const { base, host } = envWithBots(3);
-  await sleepMs(); base.update(0.016);
+  await sleepMs(); base.update(0.016); base._test.starterPlan();
   const v = base.view(), h = v.heroes.get('p1'), W = v.W, H = v.H, bots = [...v.heroes.values()].filter((x) => x.p.bot);
   // find open land
   let ax = 0, ay = 0;
@@ -763,7 +763,7 @@ test('a wall blocks a guard\'s sight; a hut turns so its door faces you', async 
 
 test('a cook makes stew from the chests; gatherers rest when the clan holds enough', async () => {
   const { base } = envWithBots(2);
-  await sleepMs(); base.update(0.016);
+  await sleepMs(); base.update(0.016); base._test.starterPlan();
   const v = base.view(), W = v.W, h = v.heroes.get('p1'), bx = Math.floor(h.x), by = Math.floor(h.y);
   const put = (x, y, top) => { const i = y * W + x; v.builds.set(i, { k: 'base', hp: 20, n: 1, edges: {}, levels: {}, top }); v.nodeT[i] = 0; return i; };
   const ch = put(bx + 3, by + 3, { k: 'chest', hp: 8, dir: 0, type: 'food', inv: { meat: 4, berry: 8 } });

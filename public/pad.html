@@ -5,13 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0d0f1c">
 <title>Islemates</title>
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/art/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/art/apple-touch-icon.png">
+<meta property="og:title" content="Islemates">
+<meta property="og:description" content="Survive, build and sail between islands with your clan.">
+<meta property="og:image" content="https://islemates.vercel.app/art/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <script src="/icons.js"></script><script src="/menubar.js"></script><script src="/config.js"></script><script src="/cloud.js"></script>
 <style>
   :root { --c: #7cf0c5; --bg: #0d0f1c; --panel: #161a2e; --line: #2a3050; --text: #eef0ff; --muted: #9aa0c3; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
   html.solo, html.solo body { background: transparent; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 16px/1.3 system-ui, sans-serif;
+  html, body { margin: 0; height: 100%; background: linear-gradient(rgba(13,15,28,.55), rgba(13,15,28,.85)), url(/art/pad-skin.jpg) center / cover, var(--bg); color: var(--text); font: 16px/1.3 system-ui, sans-serif;
     overflow: hidden; overscroll-behavior: none; touch-action: none; }
   #top { position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 10px 12px; z-index: 5; pointer-events: none; }
   #top > * { pointer-events: auto; }
@@ -124,6 +129,8 @@
   .arrows .r { top: calc(50% - 12px); right: 8%; border-left: 20px solid #5d6aa8; border-right: 0; }
   .arrows i.hit.u { border-bottom-color: var(--c); } .arrows i.hit.d { border-top-color: var(--c); } .arrows i.hit.l { border-right-color: var(--c); } .arrows i.hit.r { border-left-color: var(--c); }
   #jMove.menu .knob { opacity: 0; } #jMove.menu .arrows { opacity: 1; }
+  #mapZone { position: absolute; inset: 0; z-index: 1; display: none; touch-action: none; }
+  body.maplook #mapZone { display: block; } body.maplook #jMove { display: none; }
   .jb { position: absolute; z-index: 2; border-radius: 50%; border: 2px solid var(--line); background: var(--panel); color: var(--text); font: 700 18px system-ui; display: flex; align-items: center; justify-content: center; padding: 0; touch-action: none; }
   .jb span { display: inline-block; white-space: nowrap; }
   .jb.down { filter: brightness(.75); transform: scale(.94); }
@@ -221,6 +228,7 @@
 <div class="view" id="vTpp">
   <div class="ring" id="jMove" data-el="move"><div class="arrows"><i class="u"></i><i class="d"></i><i class="l"></i><i class="r"></i></div><div class="knob"></div></div>
   <div id="jSwipe"></div>
+  <div id="mapZone"></div>
   <div id="jZone"></div>
   <div class="ring" id="jFloat"><div class="knob"></div></div>
   <button id="jGear" aria-label="Controls settings">⚙</button>
@@ -537,8 +545,24 @@
     else { J.aLabel = m.primary?.label || 'OK'; J.demo = !!m.demo; J.chest = !!m.chest; }
     labels();
   }
+  // The map: drag with one finger to move it, pinch with two to zoom. The laptop shows the same spot.
+  const mapPts = new Map(); let mview = null, mapTimer = 0;
+  function mapOn(m) { document.body.classList.toggle('maplook', m.menu === 'map'); mapPts.clear(); if (m.menu === 'map') mview = { ...(m.view || { x: 192, y: 128, z: 60 }) }; }
+  function mapSend() { if (mapTimer) return; mapTimer = setTimeout(() => { mapTimer = 0; if (mview) send({ t: 'view', x: mview.x, y: mview.y, z: mview.z }); }, 40); }
+  const mz = $('mapZone'), pdist = () => { const [a, b] = [...mapPts.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
+  mz.addEventListener('pointerdown', (e) => { e.preventDefault(); mz.setPointerCapture(e.pointerId); mapPts.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+  mz.addEventListener('pointermove', (e) => {
+    if (!mview || !mapPts.has(e.pointerId)) return;
+    const prev = mapPts.get(e.pointerId), f = mview.z / innerWidth; // a drag across the phone's width moves the map one map-width
+    if (mapPts.size === 1) { mview.x -= (e.clientX - prev.x) * f; mview.y -= (e.clientY - prev.y) * f; }
+    else if (mapPts.size === 2) { const was = pdist(); mapPts.set(e.pointerId, { x: e.clientX, y: e.clientY }); mview.z = Math.min(400, Math.max(10, mview.z * was / pdist())); }
+    mapPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    mview.x = Math.min(512, Math.max(0, mview.x)); mview.y = Math.min(512, Math.max(0, mview.y)); mapSend();
+  });
+  for (const ev of ['pointerup', 'pointercancel']) mz.addEventListener(ev, (e) => mapPts.delete(e.pointerId));
   function showNav(m) {
     for (const s of sticks) s.reset();
+    mapOn(m);
     mvEnd(); J.mode = m.menu || null; J.held = false; J.menuOpen = false; document.body.classList.toggle('menuoff', !!J.mode && J.mode !== 'design'); document.body.classList.toggle('cardbar', J.mode === 'orders'); labels();
   }
 

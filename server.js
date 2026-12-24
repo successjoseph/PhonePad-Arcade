@@ -253,7 +253,7 @@ function onPad(conn, id) {
       else if (m.t === 'btn' && /^[a-z0-9:_]{1,24}$/.test(m.b)) game?.send({ t: 'btn', id, b: m.b });
       else if (m.t === 'view') { // where the phone's map is looking
         const within = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) || 0));
-        game?.send({ t: 'view', id, x: within(m.x, 0, 512), y: within(m.y, 0, 512), z: within(m.z, 8, 160) });
+        game?.send({ t: 'view', id, x: within(m.x, 0, 512), y: within(m.y, 0, 512), z: within(m.z, 8, 400) });
       }
       else if (m.t === 'padcfg') { // the pad layout belongs to the account, not the phone
         const acc = accounts[conn.acct];
