@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PhonePad Arcade</title>
+<title>Islemates</title>
 <style>
   :root { --bg: #0d0f1c; --panel: #161a2e; --line: #2a3050; --text: #eef0ff; --muted: #9aa0c3; --accent: #7cf0c5; }
   * { box-sizing: border-box; }
@@ -69,7 +69,7 @@
 <body>
 <div id="menu">
   <div>
-    <h1>PhonePad Arcade</h1>
+    <h1>Islemates</h1>
     <p class="sub">The host phone (👑, the one sharing its hotspot) picks: arrows move, OK chooses.</p>
     <div class="cards" id="cards"></div>
     <div id="setup" class="overlay" hidden><div class="panel">
@@ -115,6 +115,7 @@
   <div id="corner"><div>Scan to join<br>Esc: menu</div><canvas id="miniQr"></canvas></div>
 </div>
 
+<script src="config.js"></script><script src="cloud.js"></script>
 <script src="qr.js"></script>
 <script src="icons.js"></script>
 <script>
@@ -147,7 +148,7 @@
   let ws = null, current = null, currentDef = null, joinCounter = 0;
 
   function connect() {
-    ws = new WebSocket(`ws://${location.host}/ws?role=game`);
+    ws = Isle.mode('game') ? Isle.gameSocket() : new WebSocket(`ws://${location.host}/ws?role=game`);
     ws.onopen = () => { for (const p of hub.players.values()) markLeft(p); };
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data), p = hub.players.get(m.id);
@@ -242,6 +243,7 @@
   // ---- Join QR code ----
   let joinUrl = '';
   async function refreshAddress() {
+    if (Isle.mode('game')) { $('noNet').hidden = true; $('qr').hidden = true; $('miniQr').hidden = true; $('corner').hidden = true; document.querySelector('.join h3').textContent = 'Players'; document.querySelector('.join .step').hidden = true; return; } // paired online or solo: no network address to show
     try {
       const info = await (await fetch('/info')).json();
       const addrs = info.addresses.map((a) => a.address);
@@ -451,6 +453,8 @@
     for (const f of files) await new Promise((ok) => {
       const s = document.createElement('script'); s.src = f; s.onload = s.onerror = ok; document.head.appendChild(s);
     });
+    if (!Isle.mode('game') && location.protocol === 'https:') { location.replace('/go.html'); return; } // online and not paired yet
+    if (Isle.mode('game') === 'solo') Isle.mountSolo(); // game and controller on this one phone
     renderCards(); connect(); refreshAddress(); setInterval(refreshAddress, 3000);
   })();
 </script>

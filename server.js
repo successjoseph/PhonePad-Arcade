@@ -1,4 +1,4 @@
-// PhonePad Arcade server.
+// Islemates server (formerly PhonePad Arcade).
 // Serves the game screen (laptop) and the controller page (phones), and passes
 // controller input from each phone to the game over WebSockets. No packages needed.
 const http = require('http');
@@ -74,6 +74,9 @@ const server = http.createServer((req, res) => {
   let p = url.pathname;
   if (p === '/') p = isLocal(req) ? '/index.html' : '/pad.html';
   if (p === '/pad') p = '/pad.html';
+  if (p === '/go') p = '/go.html';
+  if (p === '/join') p = '/join.html';
+  if (p === '/solo') { res.writeHead(302, { Location: '/index.html?solo=1' }); return res.end(); }
   let file;
   try { file = path.normalize(path.join(PUBLIC, decodeURIComponent(p))); } catch { file = ''; }
   if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(404); return res.end('Not found'); }
@@ -305,14 +308,14 @@ function openBrowser() { if (!process.env.NO_BROWSER) exec(`start "" "http://loc
 
 server.on('error', (e) => {
   if (e.code === 'EADDRINUSE') {
-    console.log(`Port ${PORT} is already in use. PhonePad Arcade may already be running in another window.`);
+    console.log(`Port ${PORT} is already in use. Islemates may already be running in another window.`);
     openBrowser();
   } else console.error(e);
 });
 
 server.listen(PORT, '0.0.0.0', () => {
   const a = lanAddresses();
-  console.log('\n  PhonePad Arcade is running.\n');
+  console.log('\n  Islemates is running.\n');
   if (a.length) console.log(`  Phones join at: http://${a[0].address}:${PORT}/pad  (or scan the QR code)`);
   else console.log('  No network yet. Connect this laptop to your phone hotspot; the QR code will appear.');
   console.log('\n  Close this window to stop the game.\n');

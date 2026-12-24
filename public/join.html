@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#0d0f1c">
+<title>Islemates</title>
+<style>
+  :root { --c: #7cf0c5; --bg: #0d0f1c; --panel: #161a2e; --line: #2a3050; --text: #eef0ff; --muted: #9aa0c3; --bad: #ff8a9b; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font: 17px/1.4 system-ui, sans-serif; }
+  main { width: min(92vw, 400px); margin: 0 auto; padding: 36px 0 40px; display: flex; flex-direction: column; gap: 12px; }
+  h1 { margin: 0 0 6px; font-size: 34px; text-align: center; }
+  input { width: 100%; height: 54px; border-radius: 14px; border: 2px solid var(--line); background: var(--panel); color: var(--text); font: 18px system-ui; padding: 0 14px; }
+  input:focus { outline: none; border-color: var(--c); }
+  #code { text-align: center; font: 800 32px ui-monospace, Consolas, monospace; letter-spacing: .3em; text-transform: uppercase; }
+  button { height: 56px; border-radius: 16px; border: 2px solid var(--line); background: var(--panel); color: var(--text); font: 700 18px system-ui; }
+  button.primary { background: var(--c); border-color: var(--c); color: #0d0f1c; }
+  button.link { height: 40px; border: 0; background: none; color: var(--muted); font-weight: 500; font-size: 15px; }
+  .err { color: var(--bad); min-height: 22px; text-align: center; font-size: 15px; }
+  .muted { color: var(--muted); text-align: center; }
+  section[hidden] { display: none; }
+  section { display: flex; flex-direction: column; gap: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Islemates</h1>
+  <section id="sIn" hidden>
+    <input id="name" placeholder="Name" maxlength="12" autocomplete="nickname" hidden>
+    <input id="email" type="email" placeholder="Email" autocomplete="email">
+    <input id="pass" type="password" placeholder="Password" autocomplete="current-password">
+    <button class="primary" id="go">Sign in</button>
+    <button class="link" id="swap">New here? Make a player</button>
+  </section>
+  <section id="sHome" hidden>
+    <div class="muted" id="hi"></div>
+    <input id="code" placeholder="CODE" maxlength="6" autocomplete="off" autocapitalize="characters">
+    <button class="primary" id="pairBtn">Pair with the screen</button>
+    <button id="solo">Play on this phone</button>
+    <button class="link" id="out">Sign out</button>
+  </section>
+  <div class="err" id="err"></div>
+</main>
+<script src="/config.js"></script><script src="/cloud.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let making = false;
+  const show = (home) => { $('sIn').hidden = home; $('sHome').hidden = !home; $('err').textContent = ''; };
+  const fail = (e) => { $('err').textContent = e.message || String(e); };
+  async function boot() {
+    $('code').value = (new URLSearchParams(location.search).get('code') || '').toUpperCase().slice(0, 6);
+    if (!Isle.enabled) { show(true); $('hi').textContent = 'Online play is not set up yet.'; $('pairBtn').hidden = true; $('code').hidden = true; $('out').hidden = true; return; }
+    const u = await Isle.auth.user().catch(() => null);
+    if (!u) return show(false);
+    const p = await Isle.auth.profile().catch(() => null);
+    localStorage.setItem('isle.me', JSON.stringify({ uid: u.id, name: p?.name || 'Player' }));
+    $('hi').textContent = 'Hi ' + (p?.name || 'there') + '!';
+    show(true);
+    if ($('code').value.length === 6) $('pairBtn').click();
+  }
+  $('swap').onclick = () => { making = !making; $('name').hidden = !making; $('go').textContent = making ? 'Make my player' : 'Sign in'; $('swap').textContent = making ? 'I already have a player' : 'New here? Make a player'; $('err').textContent = ''; };
+  $('go').onclick = async () => {
+    try {
+      const email = $('email').value.trim(), pw = $('pass').value;
+      if (!email || pw.length < 6) throw new Error('Enter your email and a password of 6 or more characters.');
+      if (making) {
+        const name = $('name').value.trim();
+        if (!/^[\p{L}\p{N} _'.-]{2,12}$/u.test(name)) throw new Error('Names are 2 to 12 letters or numbers.');
+        await Isle.auth.signUp(email, pw, name);
+      }
+      await Isle.auth.signIn(email, pw);
+      boot();
+    } catch (e) { fail(e); }
+  };
+  $('pairBtn').onclick = async () => {
+    try { $('err').textContent = ''; await Isle.pair.claim($('code').value); location.href = '/pad.html'; } catch (e) { fail(e); }
+  };
+  $('solo').onclick = () => { location.href = '/index.html?solo=1'; };
+  $('out').onclick = async () => { await Isle.auth.signOut(); boot(); };
+  boot();
+</script>
+</body>
+</html>

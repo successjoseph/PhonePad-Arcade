@@ -281,13 +281,16 @@ GAMES.push({
         builds: [...builds].map(([i, b]) => [i, b.k, Math.round(b.hp * 10) / 10, b.n || 1, b.edges && Object.keys(b.edges).length ? b.edges : 0, b.top || 0, b.levels && Object.keys(b.levels).length ? b.levels : 0, b.own || 0]), clan, banned, chestTypes: 1, lounges, hostStash, bags, bagsRescued, chars, stock, plan: custom,
       });
     }
+    // Online or solo play keeps the island through Isle.store (cloud.js); otherwise server.js does.
+    const store = typeof window !== 'undefined' && window.Isle ? window.Isle.store('game') : null;
     function save(force) {
       if (!ready || (saving && !force) || typeof fetch !== 'function') return;
       saving = true;
+      if (store) { store.save(snapshot()).then(() => { savedAt = time; }).catch((e) => { hub.tellAll('The cloud refused this save: ' + (e.message || e)); }).finally(() => { saving = false; }); return; }
       fetch('/save/outpost', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: snapshot() })
         .then((r) => { if (r.ok) savedAt = time; }).catch(() => {}).finally(() => { saving = false; });
     }
-    const onUnload = () => { if (ready && navigator.sendBeacon) navigator.sendBeacon('/save/outpost', new Blob([snapshot()], { type: 'application/json' })); };
+    const onUnload = () => { if (ready && store) { store.flush?.(snapshot()); return; } if (ready && navigator.sendBeacon) navigator.sendBeacon('/save/outpost', new Blob([snapshot()], { type: 'application/json' })); };
     if (typeof addEventListener === 'function') addEventListener('beforeunload', onUnload);
 
     function start(data) {
@@ -2698,7 +2701,8 @@ GAMES.push({
     }
 
     // Load the saved island (or make one), now that everything above is defined.
-    if (typeof fetch === 'function') fetch('/save/outpost').then((r) => r.json()).then(start).catch(() => start(null));
+    if (store) store.load().then(start).catch(() => start(null));
+    else if (typeof fetch === 'function') fetch('/save/outpost').then((r) => r.json()).then(start).catch(() => start(null));
     else start(null);
 
     function migrateAction(p, act) {

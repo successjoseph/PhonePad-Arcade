@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Islemates</title>
+<style>
+  :root { --c: #7cf0c5; --bg: #0d0f1c; --panel: #161a2e; --line: #2a3050; --text: #eef0ff; --muted: #9aa0c3; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 18px/1.4 system-ui, sans-serif; }
+  main { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px; text-align: center; }
+  h1 { margin: 0; font-size: clamp(34px, 6vw, 64px); letter-spacing: .02em; }
+  #code { font: 800 clamp(56px, 12vw, 150px)/1 ui-monospace, Consolas, monospace; letter-spacing: .12em; color: var(--c); padding-left: .12em; }
+  .row { display: flex; align-items: center; gap: 36px; flex-wrap: wrap; justify-content: center; }
+  canvas { background: #fff; padding: 10px; border-radius: 14px; width: min(34vw, 240px); height: auto; aspect-ratio: 1; image-rendering: pixelated; }
+  .muted { color: var(--muted); }
+  b { color: var(--text); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Islemates</h1>
+  <div class="row">
+    <div>
+      <div class="muted" id="how">On your phone open <b id="site"></b></div>
+      <div id="code">······</div>
+    </div>
+    <canvas id="qr"></canvas>
+  </div>
+  <div class="muted" id="note"></div>
+</main>
+<script src="/config.js"></script><script src="/cloud.js"></script><script src="/qr.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  $('site').textContent = location.host + '/join';
+  async function run() {
+    if (!Isle.enabled) { $('code').textContent = ''; $('how').textContent = 'Online play is not set up yet.'; $('note').textContent = 'Add your Supabase details to public/config.js.'; $('qr').hidden = true; return; }
+    for (;;) {
+      try {
+        const p = await Isle.pair.start();
+        $('code').textContent = p.code; $('note').textContent = '';
+        QR.draw($('qr'), Isle.pair.joinUrl(p.code), 240);
+        await Isle.pair.wait(p.secret);
+        location.href = '/index.html'; return;
+      } catch (e) {
+        if (e.message !== 'expired') { $('note').textContent = 'Could not reach the server. Trying again…'; await new Promise((r) => setTimeout(r, 4000)); }
+      }
+    }
+  }
+  run();
+</script>
+</body>
+</html>
