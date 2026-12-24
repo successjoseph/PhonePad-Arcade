@@ -1,3 +1,6 @@
 data/
 *.bak
 node_modules/
+
+.vercel
+.vercel

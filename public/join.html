@@ -60,7 +60,8 @@
     show(true);
     if ($('code').value.length === 6) $('pairBtn').click();
   }
-  $('swap').onclick = () => { making = !making; $('name').hidden = !making; $('go').textContent = making ? 'Make my player' : 'Sign in'; $('swap').textContent = making ? 'I already have a player' : 'New here? Make a player'; $('err').textContent = ''; };
+  function setMaking(b) { making = b; $('name').hidden = !making; $('go').textContent = making ? 'Make my player' : 'Sign in'; $('swap').textContent = making ? 'I already have a player' : 'New here? Make a player'; $('err').textContent = ''; }
+  $('swap').onclick = () => setMaking(!making);
   $('go').onclick = async () => {
     try {
       const email = $('email').value.trim(), pw = $('pass').value;
@@ -68,7 +69,8 @@
       if (making) {
         const name = $('name').value.trim();
         if (!/^[\p{L}\p{N} _'.-]{2,12}$/u.test(name)) throw new Error('Names are 2 to 12 letters or numbers.');
-        await Isle.auth.signUp(email, pw, name);
+        const made = await Isle.auth.signUp(email, pw, name);
+        if (!made.session) { setMaking(false); $('err').textContent = 'Check your email and tap the link, then sign in here.'; return; }
       }
       await Isle.auth.signIn(email, pw);
       boot();

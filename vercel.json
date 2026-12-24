@@ -1,0 +1,8 @@
+{
+  "outputDirectory": "public",
+  "buildCommand": "",
+  "framework": null,
+  "cleanUrls": true,
+  "redirects": [{ "source": "/solo", "destination": "/index.html?solo=1", "permanent": false }],
+  "headers": [{ "source": "/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }]
+}
