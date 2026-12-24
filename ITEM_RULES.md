@@ -116,3 +116,11 @@ Tiredness, campfire fuel, wells running dry, door locks, stew, workbench queue, 
 - **Boulders:** stone now comes from rare large boulders. Each holds 40 stones; a swing takes 1 (hands), 3 (pickaxe) or 5 (iron pickaxe) from it. The count grows back 1 stone every 5 s. When the last stone is taken the boulder vanishes, comes back after 1000 s with 0 stones, and fills up again. An empty boulder gives nothing and does not vanish. Bots mine them too.
 - **Trees:** oaks (some turn gold), birches, palms on sand and wind-bent trees on rock. They look different but work the same.
 - **Boat:** 30 wood + 8 fiber at a workbench. Hold it and face water to climb in (1.5× speed, water open, land blocked); face land to step ashore. It is saved with you; if it leaves your bag you wash ashore. Bots stay on their island.
+
+## Worlds, players and ways to play
+- **Your world is yours.** One island per account; there is no "start a new world". You can join a friend's island by typing the code on their screen, and then you play in their world with your own character.
+- **Same room only (for now).** Several phones can join one screen. Playing together over the internet comes later.
+- **A new island starts with two clan bots**, no setup screen and no starter house. The lobby shows your stats, then the host presses OK to go in.
+- **No fixed goals yet.** The old goal chain was removed; a story with real progression is planned.
+- **Controls:** phone or tablet (touch circles), gamepad, or keyboard and mouse (WASD, mouse look, click to use, Q/E or wheel to change what you hold, I bag, B build, M map, C clan, F fly, N music, Esc back). All of them send the same actions to the game.
+- **Pages:** `/` landing, `/auth` sign-in, `/start` picks `/tv`, `/pc` or `/play` from the device (a choice made by hand is remembered), `/screen` is the game screen.

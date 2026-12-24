@@ -74,9 +74,13 @@ const server = http.createServer((req, res) => {
   let p = url.pathname;
   if (p === '/') p = isLocal(req) ? '/index.html' : '/pad.html';
   if (p === '/pad') p = '/pad.html';
-  if (p === '/go') p = '/go.html';
-  if (p === '/join') p = '/join.html';
-  if (p === '/solo') { res.writeHead(302, { Location: '/index.html?solo=1' }); return res.end(); }
+  if (p === '/tv' || p === '/pc' || p === '/play') p = '/device.html';
+  if (p === '/auth') p = '/auth.html';
+  if (p === '/start') p = '/start.html';
+  if (p === '/screen') p = '/screen.html';
+  if (p === '/go') { res.writeHead(302, { Location: '/pc' }); return res.end(); }
+  if (p === '/join') { res.writeHead(302, { Location: '/play' }); return res.end(); }
+  if (p === '/solo') { res.writeHead(302, { Location: '/screen?solo=1' }); return res.end(); }
   let file;
   try { file = path.normalize(path.join(PUBLIC, decodeURIComponent(p))); } catch { file = ''; }
   if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(404); return res.end('Not found'); }

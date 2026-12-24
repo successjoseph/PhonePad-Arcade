@@ -29,7 +29,9 @@
   // ---- Accounts ----
   const auth = {
     async user() { if (!enabled) return null; const { data } = await (await sb()).auth.getUser(); return data?.user || null; },
-    async signInGoogle() { const { error } = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/join' + location.search } }); if (error) throw new Error(error.message); },
+    async signInGoogle(next) { write('isle.next', { to: next || '/start', exp: Date.now() + 600000 }); const { error } = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/auth' } }); if (error) throw new Error(error.message); },
+    // After signing in, carry on to the page the person was heading for.
+    async resume() { const n = read('isle.next'); if (!n || !(await auth.user())) return false; write('isle.next', null); location.replace(n.to); return true; },
     async signUp(email, password, name) { const { data, error } = await (await sb()).auth.signUp({ email, password, options: { data: { name } } }); if (error) throw new Error(error.message); return data; },
     async signIn(email, password) { const { data, error } = await (await sb()).auth.signInWithPassword({ email, password }); if (error) throw new Error(error.message); const p = await rpc('my_profile'); write('isle.me', { uid: data.user.id, name: p?.name || 'Player' }); return data; },
     async signOut() { write('isle.pair', null); write('isle.me', null); if (enabled) { try { await rpc('close_my_pairings'); } catch {} await (await sb()).auth.signOut(); } },
@@ -40,17 +42,17 @@
   const pair = {
     start: async () => { const r = await rpc('create_pairing'); return { code: r.code, secret: r.secret, exp: Date.parse(r.expires_at) }; },
     // The screen waits here until a phone types its code. Resolves with the player's name.
-    async wait(secret, onTick) {
+    async wait(secret, onTick, code) {
       for (;;) {
         const s = await rpc('pairing_status', { p_secret: secret });
-        if (s.state === 'claimed') { write('isle.screen', { secret, name: s.name, exp: Date.parse(s.expires_at) }); return s.name; }
+        if (s.state === 'claimed') { write('isle.screen', { secret, code, name: s.name, exp: Date.parse(s.expires_at) }); return s.name; }
         if (s.state === 'expired') throw new Error('expired');
         onTick?.(); await new Promise((r) => setTimeout(r, 2000));
       }
     },
     async claim(code) { const r = await rpc('claim_pairing', { p_code: code }); write('isle.pair', { secret: r.secret, name: r.name, uid: r.uid, exp: Date.parse(r.expires_at) }); return r; },
     async end() { const s = read('isle.screen'); write('isle.screen', null); if (s) try { await rpc('pairing_close', { p_secret: s.secret }); } catch {} },
-    joinUrl: (code) => `${location.origin}/join.html?code=${code}`,
+    joinUrl: (code) => `${location.origin}/play?code=${code}`,
   };
 
   // ---- Messages between a screen and a pad. These look like the sockets server.js gives. ----
@@ -65,6 +67,7 @@
     const drop = (id) => { if (seen.delete(id)) s.emit({ t: 'leave', id }); };
     tr.on('pad', (p) => {
       const id = String(p?.id || '').slice(0, 40), m = p?.m; if (!id || !m) return;
+      if (m.t === 'hello' && seen.has(id)) drop(id); // a phone that reloaded: introduce it to the game again
       if (!seen.has(id)) { seen.set(id, 0); s.emit({ t: 'join', id, gw: false, name: String(m.name || 'Player').slice(0, 12), acct: id }); }
       seen.set(id, Date.now());
       if (m.t === 'in') s.emit({ t: 'in', id, x: num(m.x), y: num(m.y), x2: num(m.x2), y2: num(m.y2) });
@@ -95,7 +98,7 @@
         if (still || now - lastAt > 40) { clearTimeout(timer); pend = null; lastAt = now; push(m); }
         else { pend = m; clearTimeout(timer); timer = setTimeout(() => { if (pend) { lastAt = Date.now(); push(pend); pend = null; } }, 40); }
       } else if (m.t === 'padcfg') { write('isle.padcfg', m.cfg || null); if (enabled && mode('pad') === 'cloud') rpc('save_pad_cfg', { p_cfg: m.cfg || null }).catch(() => {}); }
-      else if (m.t === 'signout') { push(m); auth.signOut().then(() => { location.href = '/join.html'; }); }
+      else if (m.t === 'signout') { push(m); auth.signOut().then(() => { location.href = '/auth'; }); }
       else if (m.t === 'rename') { // the account's display name, kept in the profile
         rpc('set_my_name', { p_name: m.name }).then((r) => {
           name = r.name;
@@ -112,7 +115,7 @@
       let cfgSaved = read('isle.padcfg');
       if (enabled && mode('pad') === 'cloud') { try { cfgSaved = (await auth.profile())?.pad_cfg || cfgSaved; } catch {} }
       if (cfgSaved) s.emit({ t: 'padcfg', cfg: cfgSaved });
-      push({ t: 'p' });
+      push({ t: 'hello' });
     });
     return s;
   }
@@ -126,7 +129,8 @@
       async start(ready) {
         const c = await sb(); ch = c.channel('isle:' + secret, { config: { broadcast: { self: false } } });
         for (const [kind, cb] of subs) ch.on('broadcast', { event: kind }, ({ payload }) => cb(payload));
-        ch.subscribe((st) => { if (st === 'SUBSCRIBED') ready(); });
+        let started = false;
+        ch.subscribe((st) => { if (st === 'SUBSCRIBED' && !started) { started = true; ready(); } });
       },
     };
   }
@@ -179,8 +183,9 @@
 
   function mountSolo() { // the controller sits over the game on the same phone
     const f = document.createElement('iframe');
-    f.src = '/pad.html?solo=1'; f.id = 'soloPad'; f.allow = 'fullscreen';
+    f.src = '/pad.html?solo=1' + (qs.has('kb') ? '&kb=1' : ''); f.id = 'soloPad'; f.allow = 'fullscreen';
     f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:50;background:transparent';
+    f.onload = () => f.contentWindow?.focus(); addEventListener('focus', () => f.contentWindow?.focus()); // keys go to the controller
     document.body.appendChild(f); Isle.frame = f; return f;
   }
 
@@ -194,6 +199,7 @@
       return padSocket(m === 'solo' ? loop('pad') : channel(pr.secret), id, name);
     },
     screenName: () => read('isle.screen')?.name || '',
+    screenCode: () => read('isle.screen')?.code || '',
   };
   if (qs.has('solo') && window.parent !== window) document.documentElement.classList.add('solo');
   window.Isle = Isle;

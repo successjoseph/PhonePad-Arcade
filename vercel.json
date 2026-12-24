@@ -3,6 +3,46 @@
   "buildCommand": "",
   "framework": null,
   "cleanUrls": true,
-  "redirects": [{ "source": "/solo", "destination": "/index.html?solo=1", "permanent": false }],
-  "headers": [{ "source": "/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }]
+  "rewrites": [
+    {
+      "source": "/tv",
+      "destination": "/device.html"
+    },
+    {
+      "source": "/pc",
+      "destination": "/device.html"
+    },
+    {
+      "source": "/play",
+      "destination": "/device.html"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/solo",
+      "destination": "/screen?solo=1",
+      "permanent": false
+    },
+    {
+      "source": "/go",
+      "destination": "/pc",
+      "permanent": false
+    },
+    {
+      "source": "/join",
+      "destination": "/play",
+      "permanent": false
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    }
+  ]
 }

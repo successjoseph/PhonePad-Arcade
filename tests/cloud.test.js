@@ -71,3 +71,16 @@ test('without a Supabase project nothing goes online', () => {
   assert.equal(Isle.mode('game'), null);
   assert.equal(Isle.store('game'), null);
 });
+
+test('a phone that reloads is introduced to the game again instead of waiting for ever', async () => {
+  const { Isle } = load();
+  const shared = { subs: { game: [], pad: [] } };
+  const tr = () => ({ on(k, cb) { shared.subs[k].push(cb); }, send(k, pl) { for (const cb of shared.subs[k]) cb(pl); }, start(ready) { setTimeout(ready, 0); } });
+  const screen = Isle._test.gameSocket(tr()); const sg = collect(screen);
+  Isle._test.padSocket(tr(), 'u', 'Bo');
+  await new Promise((r) => setTimeout(r, 5));
+  Isle._test.padSocket(tr(), 'u', 'Bo'); // the same phone after a page reload
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(sg.map((m) => m.t), ['join', 'leave', 'join'], 'the game sees it go and come back, so it sends the controller again');
+  screen.close();
+});

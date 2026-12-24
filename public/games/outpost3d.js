@@ -7,7 +7,7 @@ GAMES.push({
   controls: 'tpp',
   minPlayers: 1,
   fixedBots: 2,
-  newWorld: true,
+  newWorld: false,
   desc: 'Survive, build, and sail between islands with your clan. Your own camera, up to 4 views.',
 
   create(hub) {
@@ -72,6 +72,9 @@ GAMES.push({
       if (ev.key === 'Backspace' || ev.key.length === 1) { base.itemRename(p, q.item, ev.key); ev.preventDefault(); }
     });
     addEventListener('keydown', wake); addEventListener('pointerdown', wake);
+    // Painted item icons (public/art/items), used where one exists; the drawn or emoji icon is the fallback.
+    const ART = new Set(['wood', 'stone', 'metal', 'fiber', 'berry', 'meat', 'cooked', 'stew', 'veg', 'fish', 'bandage', 'axe', 'pick', 'spear', 'sword', 'torch', 'rod', 'armor', 'boat', 'fire', 'bed', 'chest', 'bench', 'plot']), artImg = {};
+    const art = (id) => { if (!ART.has(id) || typeof Image === 'undefined') return null; let i = artImg[id]; if (!i) { i = artImg[id] = new Image(); i.src = '/art/items/' + id + '.png'; } return i.complete && i.naturalWidth ? i : null; };
     function beep(freq, dur = 0.12, type = 'sine', vol = 0.06, slide = 0) {
       if (!ac || ac.state !== 'running') return;
       const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
@@ -79,7 +82,20 @@ GAMES.push({
       g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
     }
+    // Quiet music: a slow pentatonic wander by day, lower and softer at night. N turns it off.
+    let musicOn = true, nextNote = 0, noteI = 0;
+    addEventListener('keydown', (ev) => { if (ev.code === 'KeyN' && !ev.ctrlKey && !ev.metaKey && !/^(INPUT|TEXTAREA)$/.test(ev.target.tagName)) musicOn = !musicOn; });
+    function music(night) {
+      if (!musicOn || !ac || ac.state !== 'running' || ac.currentTime < nextNote) return;
+      const scale = night ? [0, 3, 7, 10, 12] : [0, 2, 4, 7, 9, 12], root = night ? 110 : 196;
+      noteI = Math.max(0, Math.min(scale.length - 1, noteI + Math.floor(Math.random() * 3) - 1));
+      const f = root * 2 ** (scale[noteI] / 12), t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(night ? 0.018 : 0.026, t + 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + 3.2);
+      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 3.3);
+      nextNote = t + (night ? 2.6 : 1.8) + Math.random() * 1.6;
+    }
     function sounds(w) {
+      music(w.clock >= 290 && w.clock < 405);
       const me = w.present.find((o) => !o.p.bot);
       if (me && ac && ac.state === 'running') { // footsteps and blows of whoever is close, crickets at night
         for (const o of w.present) {
@@ -986,17 +1002,6 @@ GAMES.push({
       for (const q of views) hud(ctx, v, q);
       if (count > 1) { ctx.fillStyle = '#0d0f1c'; ctx.fillRect(w / 2 - 2, 0, 4, h); if (rows > 1) ctx.fillRect(0, h / 2 - 2, w, 4); }
       if (v.banner) Kit.banner(ctx, w, h, v.banner.big, v.banner.small, '');
-      const g = v.goal;
-      if (g) { // goal chip, top centre
-        const line = g.done ? '🏆 ' + g.text : `🎯 ${g.n}/${g.total}  ${g.text}${g.prog ? '  ' + g.prog : ''}`;
-        ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        const bw = Math.min(w - 20, (ctx.measureText(line)?.width ?? 300) + 36), by = count > 2 ? h / 2 - 16 : 10;
-        ctx.fillStyle = 'rgba(8,10,22,.78)'; ctx.beginPath(); ctx.roundRect(w / 2 - bw / 2, by, bw, 32, 16); ctx.fill();
-        ctx.strokeStyle = g.done ? '#7a6320' : '#2f5a4e'; ctx.lineWidth = 1.5; ctx.stroke();
-        ctx.fillStyle = g.done ? '#ffd166' : '#7cf0c5'; ctx.fillText(line, w / 2, by + 17, bw - 20);
-        if (g.hint && !g.done) { ctx.font = '13px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillText(g.hint, w / 2, by + 44); }
-        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-      }
     }
 
     function project(q, x, y, z) {
@@ -1259,7 +1264,9 @@ GAMES.push({
           const x = bx + i * (size + gap), open = (m.open || [])[depth] === it.id, sel = it.id === m.cur;
           panel(ctx, x, by, size, size, open ? 'rgba(58,51,32,.95)' : sel ? 'rgba(35,48,90,.95)' : 'rgba(13,15,28,.8)');
           if (sel || open || holds(it)) { ctx.strokeStyle = open ? '#ffd166' : sel ? color : '#5d6aa8'; ctx.lineWidth = sel || open ? 3 : 2; ctx.strokeRect(x, by, size, size); }
-          if (it.e) { ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `${size * 0.55}px system-ui`; ctx.fillStyle = '#fff'; ctx.fillText(it.e, x + size / 2, by + size / 2 + 1); }
+          const pic = art(it.id);
+          if (pic) { ctx.imageSmoothingEnabled = true; ctx.drawImage(pic, x + size * 0.08, by + size * 0.08, size * 0.84, size * 0.84); }
+          else if (it.e) { ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `${size * 0.55}px system-ui`; ctx.fillStyle = '#fff'; ctx.fillText(it.e, x + size / 2, by + size / 2 + 1); }
           else if (globalThis.Icons) { ctx.imageSmoothingEnabled = false; ctx.drawImage(globalThis.Icons.canvas(it.icon || it.id), x + size * 0.1, by + size * 0.1, size * 0.8, size * 0.8); }
           if (it.kids) { ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.moveTo(x + size - 5, by + 3); ctx.lineTo(x + size - 11, by + 11); ctx.lineTo(x + size - 3, by + 11); ctx.fill(); }
           if (it.n) { ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.font = `bold ${11 * u}px system-ui`; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.strokeText(it.n, x + size - 3, by + size - 3); ctx.fillText(it.n, x + size - 3, by + size - 3); }

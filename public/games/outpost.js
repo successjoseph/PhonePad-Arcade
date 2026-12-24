@@ -7,7 +7,7 @@ GAMES.push({
   controls: 'survive',
   minPlayers: 1,
   fixedBots: 8,
-  newWorld: true,
+  newWorld: false,
   desc: 'Survive together on a wild island. Gather, make tools and build a camp before dark. Everything is saved.',
 
   create(hub) {
@@ -277,56 +277,12 @@ GAMES.push({
       terrainPic = null;
     }
 
-    // ---- Goals: a short chain that teaches the game and gives it a point ----
-    let goalIdx = 0, visited = new Set(), goalIn = 0, goalDoneShown = false;
-    function pieceKinds(b, out) {
-      out.push(b.k); if (b.top) out.push(b.top.k);
-      if (b.edges) for (const c of Object.values(b.edges)) if (c) out.push(c.k);
-      if (b.levels) for (const l of Object.values(b.levels)) { if (!l) continue; out.push(l.k); if (l.top) out.push(l.top.k); if (l.edges) for (const c of Object.values(l.edges)) if (c) out.push(c.k); }
-    }
-    function countKind(...ks) { let n = 0; const o = []; for (const b of builds.values()) { o.length = 0; pieceKinds(b, o); for (const k of o) if (ks.includes(k)) n++; } return n; }
-    function carried(...ks) { let n = 0; for (const e of heroes.values()) if (!e.p.bot) for (const k of ks) n += e.inv?.[k] || 0; for (const k of ks) n += stock[k] || 0; return n; }
-    function settled() { if (!own) return 0; const s = new Set(); for (const i of builds.keys()) s.add(own[i]); return s.size; }
-    const GOALS = [
-      { t: 'Gather 10 wood', h: 'Walk up to a tree and swing', ok: () => carried('wood') >= 10 },
-      { t: 'Collect 6 stone', h: 'Rocks and boulders give stone', ok: () => carried('stone') >= 6 },
-      { t: 'Put a base on the ground', h: 'Open the build menu and place a base', ok: () => countKind('base', 'stonebase') > 0 },
-      { t: 'Place a campfire on it', h: 'Fire keeps the night creatures away', ok: () => countKind('fire') > 0 },
-      { t: 'Place a workbench', h: 'Gear is made at a workbench', ok: () => countKind('bench') > 0 },
-      { t: 'Make an axe', h: 'Stand at the workbench and craft', ok: () => carried('axe', 'ironaxe') > 0 },
-      { t: 'Raise four walls', h: 'Walls go on the edge of a base', ok: () => countKind('wall', 'stonewall') >= 4 },
-      { t: 'Place a bed', h: 'You wake up in your bed', ok: () => countKind('bed') > 0 },
-      { t: 'Build a boat', h: '30 wood and 8 fiber, at a workbench', ok: () => carried('boat') > 0 || [...heroes.values()].some((e) => e.boat), isl: 1 },
-      { t: 'Sail to another island', h: 'Use the boat facing the water', ok: () => visited.size >= 2, isl: 1 },
-      { t: 'Settle every island', h: 'Build something on each island', ok: () => settled() >= islands.length, prog: () => `${settled()}/${islands.length}`, isl: 1 },
-    ];
-    const activeGoals = () => GOALS.filter((g) => !g.isl || own);
-    function goalInfo() {
-      const gs = activeGoals(), n = gs.length;
-      if (goalIdx >= n) return { n, total: n, done: true, text: 'The islands are yours', hint: 'Keep building, or start over somewhere new' };
-      const g = gs[goalIdx];
-      return { n: goalIdx + 1, total: n, text: g.t, hint: g.h, prog: g.prog ? g.prog() : '' };
-    }
-    function goalTick(list) {
-      const gs = activeGoals();
-      if (goalIdx < gs.length) {
-        let last = -1; for (let j = gs.length - 1; j >= goalIdx; j--) if (gs[j].ok()) { last = j; break; }
-        if (last >= goalIdx) {
-          const gone = goalIdx; goalIdx = last + 1;
-          if (goalIdx >= gs.length) { banner = { big: 'The islands are yours', small: 'You have settled them all. Keep playing as long as you like.', t: 8 }; hub.tellAll('Goal complete: ' + gs[gs.length - 1].t); }
-          else { banner = { big: 'Goal done: ' + gs[last].t, small: 'Next: ' + gs[goalIdx].t, t: 4 }; hub.tellAll(`Goal ${last + 1} done. Next: ${gs[goalIdx].t}`); }
-          if (gone !== last) hub.tellAll('Some goals were already done');
-          save();
-        }
-      }
-      const info = JSON.stringify({ t: 'goal', ...goalInfo() });
-      for (const e of list) if (!e.p.bot && e.p.goalSent !== info) { e.p.goalSent = info; hub.send(e.p.id, JSON.parse(info)); }
-    }
+    let visited = new Set();
 
     // ---- Loading and saving ----
     function fresh() {
       seed = (Math.random() * 2 ** 31) | 0; time = 20; weather = 'clear'; weatherIn = 120; setGen(2);
-      changed.clear(); regrow = []; builds.clear(); bags = []; chars = {}; stock = {}; custom = []; lounges = []; clan = {}; banned = {}; goalIdx = 0; visited = new Set(); replan(); // no starter house outline: you plan what you want
+      changed.clear(); regrow = []; builds.clear(); bags = []; chars = {}; stock = {}; custom = []; lounges = []; clan = {}; banned = {}; visited = new Set(); replan(); // no starter house outline: you plan what you want
       generate();
     }
     function restore(d) {
@@ -353,7 +309,7 @@ GAMES.push({
         bagsRescued = true; rescueNote = bags.length;
       }
       chars = d.chars || {};
-      goalIdx = Math.max(0, d.goal | 0); visited = new Set(Array.isArray(d.visited) ? d.visited.filter((n) => Number.isInteger(n)) : []);
+      visited = new Set(Array.isArray(d.visited) ? d.visited.filter((n) => Number.isInteger(n)) : []);
       stock = { ...d.stock };
       weather = d.weather || 'clear'; weatherIn = +d.weatherIn || 120;
       hostStash = d.hostStash && typeof d.hostStash === 'object' ? { ...d.hostStash } : {};
@@ -387,7 +343,7 @@ GAMES.push({
       return JSON.stringify({
         v: 1, game: 'outpost', gen, seed, time: Math.round(time * 10) / 10, weather, weatherIn: Math.round(weatherIn),
         changed: [...changed].map((i) => [i, nodeT[i], nodeA[i]]), regrow,
-        builds: [...builds].map(([i, b]) => [i, b.k, Math.round(b.hp * 10) / 10, b.n || 1, b.edges && Object.keys(b.edges).length ? b.edges : 0, b.top || 0, b.levels && Object.keys(b.levels).length ? b.levels : 0, b.own || 0]), clan, banned, chestTypes: 1, lounges, hostStash, bags, bagsRescued, chars, stock, plan: custom, goal: goalIdx, visited: [...visited],
+        builds: [...builds].map(([i, b]) => [i, b.k, Math.round(b.hp * 10) / 10, b.n || 1, b.edges && Object.keys(b.edges).length ? b.edges : 0, b.top || 0, b.levels && Object.keys(b.levels).length ? b.levels : 0, b.own || 0]), clan, banned, chestTypes: 1, lounges, hostStash, bags, bagsRescued, chars, stock, plan: custom, visited: [...visited],
       });
     }
     // Online or solo play keeps the island through Isle.store (cloud.js); otherwise server.js does.
@@ -2458,7 +2414,6 @@ GAMES.push({
         lastPhase = phase;
       }
       if (banner && (banner.t -= dt) <= 0) banner = null;
-      if ((goalIn -= dt) <= 0) { goalIn = 1; goalTick(list); }
       if (deprecatedQueue.length && (deprecatedIn -= dt) <= 0) {
         deprecatedIn = 0.08;
         const di = deprecatedQueue.shift(), b = builds.get(di);
@@ -2845,7 +2800,14 @@ GAMES.push({
     }
 
     // Load the saved island (or make one), now that everything above is defined.
-    if (store) store.load().then(start).catch(() => start(null));
+    if (store) { // never start a blank island over a saved one because the connection hiccuped: ask again
+      let tries = 0;
+      const ask = () => store.load().then(start).catch((e) => {
+        if (++tries >= 4) return start(null);
+        hub.tellAll('Could not reach your island (' + (e.message || e) + '). Trying again…'); setTimeout(ask, 3000 * tries);
+      });
+      ask();
+    }
     else if (typeof fetch === 'function') fetch('/save/outpost').then((r) => r.json()).then(start).catch(() => start(null));
     else start(null);
 
@@ -2878,7 +2840,7 @@ GAMES.push({
       get ended() { return false; }, endText: '', next() {},
       destroy() { for (const t of pendingTimers) clearTimeout(t); pendingTimers.clear(); save(true); if (typeof removeEventListener === 'function') removeEventListener('beforeunload', onUnload); },
       // Read-only look at the world, for the 3D view.
-      view: () => ({ ready, goal: ready ? goalInfo() : null, seed, W, H, gen, islands, own,WALL_H, terrain, nodeT, nodeA, builds, mobs, heroes, bags, floaters, banner, PIECES, ITEMS, BUILD, MAXHP, MAXFOOD, MAXTHIRST,
+      view: () => ({ ready, seed, W, H, gen, islands, own,WALL_H, terrain, nodeT, nodeA, builds, mobs, heroes, bags, floaters, banner, PIECES, ITEMS, BUILD, MAXHP, MAXFOOD, MAXTHIRST,
         weather, buildRev, day: dayNum(), clock: clock(), dark: darkness(), present: ready ? present() : [], ghost, kitFor, house: ready ? missing() : [], doorOpen, stock, demoTarget,
         unsupported: unsupportedList, migrateMode }),
       _debug: () => ({

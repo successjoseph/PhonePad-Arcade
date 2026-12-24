@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#0d0f1c">
+<title>Sign in · Islemates</title>
+<link rel="icon" href="/art/favicon.png" type="image/png">
+<link rel="stylesheet" href="/ui.css">
+</head>
+<body>
+<main class="center">
+  <img class="logo" src="/art/logo.png" alt="Islemates" style="width:min(260px,65vw)">
+  <h1 style="font-size:clamp(26px,4vw,38px)">Keep your island safe</h1>
+  <p class="muted" style="max-width:420px">Sign in and your island follows you to every screen. Only you can change it.</p>
+  <div style="display:flex;flex-direction:column;gap:12px;width:min(92vw,360px)">
+    <button class="btn primary" id="google"><svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.5-4.7 7.2l7.6 5.9c4.4-4.1 6.9-10.1 6.9-17.6z"/><path fill="#FBBC05" d="M10.5 28.7c-.5-1.5-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.4 0 20.1 0 24s.9 7.6 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.3 0 11.600-2.100 15.500-5.700l-7.600-5.900c-2.100 1.400-4.800 2.300-7.900 2.300-6.300 0-11.600-4.100-13.500-9.800l-7.900 6.100C6.500 42.600 14.600 48 24 48z"/></svg>Continue with Google</button>
+    <a class="btn link" id="skip" href="/start">Skip for now</a>
+  </div>
+  <div class="err" id="err"></div>
+</main>
+<script src="/config.js"></script><script src="/cloud.js"></script><script src="/device.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const next = new URLSearchParams(location.search).get('next');
+  const safe = next && next.startsWith('/') && !next.startsWith('//') ? next : '/start';
+  $('skip').href = safe;
+  (async () => {
+    if (!Isle.enabled || Device.detect() === 'tv' && !next) { location.replace(safe); return; } // a TV signs in through the phone that controls it
+    if (await Isle.auth.resume().catch(() => false)) return;
+    const u = await Isle.auth.user().catch(() => null);
+    if (u) location.replace(safe);
+  })();
+  $('google').onclick = async () => { try { $('err').textContent = ''; await Isle.auth.signInGoogle(safe); } catch (e) { $('err').textContent = e.message || String(e); } };
+</script>
+</body>
+</html>

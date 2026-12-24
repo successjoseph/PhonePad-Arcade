@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Islemates</title>
+<link rel="icon" href="/art/favicon.png" type="image/png">
+<link rel="stylesheet" href="/ui.css">
+</head>
+<body>
+<main class="center">
+  <img class="logo" src="/art/logo.png" alt="Islemates">
+  <div class="muted">Finding the best way to play on this screen…</div>
+  <noscript><a class="btn" href="/pc">Computer</a> <a class="btn" href="/play">Phone</a> <a class="btn" href="/tv">TV</a></noscript>
+</main>
+<script src="/device.js"></script>
+<script>
+  // Phone or tablet to /play, laptop or desktop to /pc, TV to /tv. A choice made on those pages is remembered.
+  location.replace('/' + Device.detect());
+</script>
+</body>
+</html>

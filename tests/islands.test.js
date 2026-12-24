@@ -106,21 +106,3 @@ test('reaching another island is announced, and an old small world still loads',
   T.restore(old);
   const w = env.base.view(); assert.equal(w.gen, 1); assert.equal(w.W, 128); assert.equal(w.H, 88);
 });
-
-test('the goal chain teaches the game step by step and never goes backwards', async () => {
-  const env = makeEnv(), v = await ready(env), h = v.heroes.get('p1');
-  const step = () => { env.base.update(1.1); return env.base.view().goal; };
-  assert.equal(step().n, 1); assert.match(step().text, /wood/);
-  h.inv.wood = 10; assert.equal(step().n, 2);
-  h.inv.stone = 6; assert.equal(step().n, 3);
-  const at = (dx) => Math.floor(h.y) * v.W + Math.floor(h.x) + dx;
-  v.builds.set(at(3), { k: 'base', n: 1, hp: 24, edges: {} });
-  assert.equal(step().n, 4);
-  v.builds.get(at(3)).top = { k: 'fire', hp: 10 }; assert.equal(step().n, 5);
-  v.builds.set(at(4), { k: 'base', n: 1, hp: 24, edges: {}, top: { k: 'bench', hp: 16 } }); assert.equal(step().n, 6);
-  h.inv.axe = 1; assert.equal(step().n, 7);
-  v.builds.set(at(5), { k: 'base', n: 1, hp: 24, edges: { 0: { k: 'wall', hp: 12 }, 1: { k: 'wall', hp: 12 }, 2: { k: 'wall', hp: 12 }, 3: { k: 'wall', hp: 12 } } }); assert.equal(step().n, 8);
-  v.builds.set(at(6), { k: 'base', n: 1, hp: 24, edges: {}, top: { k: 'bed', hp: 8 } }); assert.equal(step().n, 9);
-  h.inv.boat = 1; const g = step(); assert.equal(g.n, 10); assert.match(g.text, /Sail/);
-  h.inv.wood = 0; h.inv.axe = 0; assert.equal(step().n, 10, 'goals do not undo');
-});

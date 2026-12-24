@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Islemates</title>
+<link rel="icon" href="/art/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/art/apple-touch-icon.png">
+<meta property="og:title" content="Islemates">
+<meta property="og:description" content="Survive, build and sail between islands with your clan.">
+<meta property="og:image" content="https://islemates.vercel.app/art/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  :root { --bg: #0d0f1c; --panel: #161a2e; --line: #2a3050; --text: #eef0ff; --muted: #9aa0c3; --accent: #7cf0c5; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, "Segoe UI", sans-serif; overflow: hidden; }
+  #menu { position: fixed; inset: 0; display: grid; grid-template-columns: 1fr 360px; gap: 48px; padding: 48px 64px; overflow: auto;
+    background: linear-gradient(rgba(13,15,28,.72), rgba(13,15,28,.9)), url(/art/bg.jpg) center / cover, var(--bg); }
+  h1 { margin: 0 0 6px; font-size: 44px; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+  .card, .set { text-align: left; background: var(--panel); border: 2px solid var(--line); border-radius: 16px; color: var(--text);
+    font: inherit; cursor: pointer; transition: border-color .15s, transform .15s; }
+  .card { padding: 20px; }
+  .card:hover:not(:disabled), .set:hover { border-color: #4a5590; }
+  .card:disabled { opacity: .5; cursor: default; }
+  .card .icon { font-size: 34px; }
+  .card h2 { margin: 8px 0 4px; font-size: 21px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+  .cards { display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
+  .wcard { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; }
+  .wcard h3 { margin: 0 0 12px; font-size: 20px; }
+  .wcard p { margin: 0; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .stat b { display: block; font-size: 24px; } .stat span { color: var(--muted); font-size: 13px; }
+  .muted { color: var(--muted); }
+  .card.start { display: flex; align-items: center; gap: 14px; justify-content: center; padding: 22px; background: var(--accent); color: #0d0f1c; border-color: var(--accent); }
+  .card.start h2 { margin: 0; font-size: 26px; }
+  .card.start.focus { border-color: #fff; }
+  .card .tag { display: inline-block; margin-top: 10px; font-size: 12px; color: var(--accent); border: 1px solid #2f5a4e; border-radius: 999px; padding: 1px 9px; }
+  .setRow { display: flex; gap: 14px; margin-top: 22px; flex-wrap: wrap; align-items: center; }
+  .set { padding: 12px 18px; font-weight: 600; }
+  .set span { color: var(--accent); }
+  .set.go { background: var(--accent); color: #0d0f1c; border-color: var(--accent); }
+  .set.go.focus { border-color: #fff; }
+  .set:disabled { opacity: .5; cursor: default; }
+  .overlay { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px;
+    background: rgba(8,9,18,.72); backdrop-filter: blur(4px); }
+  .overlay[hidden] { display: none; }
+  .panel { background: var(--panel); border: 2px solid var(--line); border-radius: 22px; padding: 30px; width: min(620px, 100%);
+    box-shadow: 0 24px 80px rgba(0,0,0,.55); }
+  .setupHead { display: flex; gap: 18px; align-items: center; }
+  .setupHead .icon { font-size: 48px; }
+  .setupHead h2 { margin: 0 0 4px; font-size: 28px; }
+  .setupHead p { margin: 0; color: var(--muted); }
+  #setup .setRow:first-of-type { margin-top: 26px; }
+  .focus { border-color: var(--accent); animation: blink 1.1s ease-in-out infinite; transform: translateY(-2px); }
+  @keyframes blink { 0%, 100% { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(124,240,197,.28); } 50% { border-color: var(--line); box-shadow: none; } }
+  .hint { color: var(--muted); margin-top: 18px; font-size: 14px; }
+  .join { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 26px; align-self: start; text-align: center; }
+  .join h3 { margin: 0 0 4px; font-size: 20px; }
+  .join .step { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
+  #qr { border-radius: 10px; display: block; margin: 0 auto; }
+  #url { font-size: 13px; color: var(--muted); margin-top: 10px; word-break: break-all; }
+  #alts button { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 8px; padding: 3px 8px; margin: 6px 3px 0; font-size: 12px; cursor: pointer; }
+  #noNet { color: #ffd166; font-size: 14px; padding: 30px 6px; }
+  .players { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; min-height: 34px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: #0f1222; border: 1px solid var(--line); font-weight: 600; }
+  .chip i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .chip.off { opacity: .4; }
+  .acctList { display: grid; gap: 8px; max-height: 50vh; overflow: auto; }
+  .acctRow { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 12px; background: #0f1222; }
+  .acctRow .nm { flex: 1; font-weight: 700; }
+  .acctRow .nm small { display: block; color: var(--muted); font-weight: 400; font-size: 13px; }
+  .acctRow .set { padding: 8px 14px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #3a4066; }
+  .dot.on { background: var(--accent); }
+  #play { position: fixed; inset: 0; display: none; }
+  #play canvas { display: block; width: 100%; height: 100%; }
+  #corner[hidden], .card[hidden] { display: none; }
+  #corner { position: absolute; top: 8px; right: 10px; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; text-align: right; }
+  #miniQr { border-radius: 4px; }
+  @media (max-width: 900px) { #menu { grid-template-columns: 1fr; padding: 24px 16px; gap: 24px; } }
+  #loading { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    background: linear-gradient(rgba(8,12,30,.35), rgba(8,12,30,.7)), url(/art/loading.jpg) center / cover, var(--bg); transition: opacity .35s; }
+  #loading .logo { width: min(340px, 70vw); height: auto; filter: drop-shadow(0 6px 18px rgba(0,0,0,.5)); }
+  #loading.gone { opacity: 0; pointer-events: none; }
+  #loading .logo { animation: bob 2.4s ease-in-out infinite; }
+  #loading .bar { width: min(280px, 60vw); height: 6px; border-radius: 3px; background: #1b2142; overflow: hidden; }
+  #loading .bar i { display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--accent); animation: slide 1.2s ease-in-out infinite; }
+  #loading p { margin: 0; color: var(--muted); }
+  @keyframes slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+  #kbHint { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 60; padding: 8px 16px; border-radius: 999px; background: #000c; border: 1px solid #2f5a4e; color: #cfeee3; font: 600 14px system-ui; pointer-events: none; transition: opacity 1s; max-width: 92vw; text-align: center; }
+</style>
+</head>
+<body>
+<div id="loading"><img class="logo" src="/art/logo.png" alt="Islemates"><div class="bar"><i></i></div><p id="loadText">Loading…</p></div>
+<div id="menu">
+  <div>
+    <h1><img src="/art/logo.png" alt="Islemates" style="height:84px;display:block"></h1>
+    <p class="sub">Lobby: wait for your friends, then the host presses OK to go in.</p>
+    <div class="cards" id="cards"></div>
+    <div id="setup" class="overlay" hidden><div class="panel">
+      <div class="setupHead"><div class="icon" id="setupIcon"></div><div><h2 id="setupName"></h2><p id="setupDesc"></p></div></div>
+      <div class="setRow">
+        <button class="set" id="botsBtn" data-nav data-key="bots"></button>
+        <button class="set" id="skillBtn" data-nav data-key="skill"></button>
+        <button class="set" id="worldBtn" data-nav data-key="world" hidden></button>
+      </div>
+      <div class="setRow">
+        <button class="set" id="backBtn" data-nav data-key="back">← Back</button>
+        <button class="set go" id="goBtn" data-nav data-key="go">Start ▶</button>
+      </div>
+      <div class="hint" id="botNote"></div>
+      <div class="hint" id="setupHint"></div>
+    </div></div>
+    <div class="hint" id="hint"></div>
+  </div>
+  <div class="join">
+    <h3>Join with your phone</h3>
+    <p class="step">Connect to the same hotspot as this laptop, then scan.</p>
+    <canvas id="qr"></canvas>
+    <div id="noNet" hidden>No network found yet.<br>Connect this laptop to your phone hotspot.</div>
+    <div id="url"></div>
+    <div id="alts"></div>
+    <div class="players" id="players"></div>
+  </div>
+</div>
+<div id="accounts" class="overlay" hidden><div class="panel">
+  <h2 style="margin:0 0 4px">👥 Players</h2>
+  <p style="color:var(--muted);margin:0 0 16px">Everyone who has signed in on this laptop. Forgot a PIN? Reset it, and the next PIN they type becomes their new one.</p>
+  <div id="acctList" class="acctList"></div>
+  <div class="setRow"><button class="set go" data-nav data-key="close" id="acctClose">Close</button></div>
+  <div class="hint" id="acctNote"></div>
+</div></div>
+<div id="replaced" class="overlay" hidden><div class="panel" style="text-align:center">
+  <h2 style="margin:0 0 8px">The game is open in another tab</h2>
+  <p style="color:var(--muted);margin:0 0 20px">Only one laptop tab can run the game. You can close this one.</p>
+  <button class="set go" onclick="takeOver()">Use this tab instead</button>
+</div></div>
+<div id="play">
+  <canvas id="game"></canvas>
+  <div id="corner"><div>Scan to join<br>Esc: menu</div><canvas id="miniQr"></canvas></div>
+</div>
+
+<div id="kbHint" hidden>WASD move · mouse look (click to capture) · click use · Q E or wheel change item · I bag · B build · M map · Esc back</div>
+<script src="config.js"></script><script src="cloud.js"></script>
+<script src="qr.js"></script>
+<script src="icons.js"></script>
+<script>
+  const GAMES = []; // each file in games/ adds itself here
+  const COLORS = ['#ff5d73', '#4cc9f0', '#ffd166', '#06d6a0', '#b388ff', '#ff9f1c', '#f15bb5', '#9ef01a', '#f8f9fa'];
+  const BOT_COLORS = ['#cfd3e6', '#a3b1ff', '#ffb4a2', '#b5e48c', '#f9c74f', '#90e0ef', '#e0aaff', '#ffd6a5'];
+  const SKILLS = ['Easy', 'Normal', 'Hard', 'Expert'];
+  const MAX_BOTS = 6;
+  const $ = (id) => document.getElementById(id);
+  let loadErr = '';
+  addEventListener('error', (e) => { loadErr = 'Something went wrong: ' + (e.message || 'unknown error'); });
+  addEventListener('unhandledrejection', (e) => { loadErr = 'Something went wrong: ' + (e.reason?.message || e.reason); });
+  const Loading = { base: 'Loading…', show(text) { this.base = text || 'Loading…'; $('loadText').textContent = this.base; $('loading').classList.remove('gone'); }, hide() { $('loading').classList.add('gone'); } };
+
+  // Bot settings, remembered on this laptop.
+  const settings = { bots: 1, skill: 1 };
+  try { Object.assign(settings, JSON.parse(localStorage.getItem('arcadeSettings') || '{}')); } catch {}
+  const saveSettings = () => { try { localStorage.setItem('arcadeSettings', JSON.stringify(settings)); } catch {} };
+
+  // ---- Players, bots and the connection to the server ----
+  const blank = () => ({ x: 0, y: 0, x2: 0, y2: 0 });
+  const hub = {
+    players: new Map(), // phone id -> { id, num, label, tag, color, input, connected, gw }
+    bots: [],           // bots for the running game
+    hostId: null,
+    get skill() { return settings.skill; },
+    send(id, msg) { if (!replaced && ws && ws.readyState === 1 && hub.players.has(id)) ws.send(JSON.stringify({ t: 'to', id, msg })); },
+    kick(id) { if (!replaced && ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'kick', id })); }, // the server signs that phone out
+    tell(id, text) { this.send(id, { t: 'msg', text }); },
+    tellAll(text) { for (const p of this.players.values()) this.tell(p.id, text); },
+    list() { return [...this.players.values()].sort((a, b) => a.num - b.num); },
+    roster() { return [...this.list(), ...this.bots]; }, // phones first, then bots
+  };
+  let ws = null, current = null, currentDef = null, joinCounter = 0;
+
+  function connect() {
+    ws = Isle.mode('game') ? Isle.gameSocket() : new WebSocket(`ws://${location.host}/ws?role=game`);
+    ws.onopen = () => { for (const p of hub.players.values()) markLeft(p); };
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data), p = hub.players.get(m.id);
+      if (m.t === 'replaced') { replaced = true; stop(); $('replaced').hidden = false; }
+      else if (m.t === 'join') join(m.id, m.gw, m.name, m.acct);
+      else if (m.t === 'accounts') renderAccounts(m.list);
+      else if (!p) return;
+      else if (m.t === 'rename') { if (m.name) { p.label = m.name; p.tag = m.name.slice(0, 1).toUpperCase(); renderLobby(); } }
+      else if (m.t === 'leave') markLeft(p);
+      else if (m.t === 'gw') p.gw = m.gw;
+      else if (m.t === 'in') p.raw = m, p.input = { ...unit(m.x, m.y), ...unit2(m.x2, m.y2) };
+      else if (m.t === 'btn') onButton(p, m.b);
+      else if (m.t === 'view') current?.onView?.(p, m);
+    };
+    ws.onclose = () => { if (!replaced) setTimeout(connect, 1000); };
+  }
+  // Another tab became the game screen: this one goes quiet instead of fighting it for the phones.
+  let replaced = false;
+  function takeOver() { replaced = false; $('replaced').hidden = true; for (const p of hub.list()) hub.players.delete(p.id); renderLobby(); connect(); }
+  const unit = (x, y) => { const k = Math.min(1, 1 / (Math.hypot(x, y) || 1)); return { x: x * k, y: y * k }; };
+  const unit2 = (x, y) => { const u = unit(x || 0, y || 0); return { x2: u.x, y2: u.y }; };
+
+  function join(id, gw, name, acct) {
+    // The same account on another phone (a new phone, or it signed in again): drop the old entry.
+    for (const q of hub.list()) if (q.id !== id && q.acct === acct) { hub.players.delete(q.id); current?.onLeave?.(q); }
+    let p = hub.players.get(id);
+    if (p && p.acct !== acct) { hub.players.delete(id); current?.onLeave?.(p); p = null; } // this phone switched player
+    if (!p) {
+      let num = 1; const used = new Set(hub.list().map((q) => q.num));
+      while (used.has(num)) num++;
+      p = { id, num, acct, label: name || 'P' + num, tag: (name || String(num)).slice(0, 1).toUpperCase(), color: COLORS[(num - 1) % COLORS.length], input: blank(), joinedAt: ++joinCounter };
+      hub.players.set(id, p);
+      current?.onJoin?.(p);
+    }
+    p.connected = true; p.gw = !!gw; p.layoutSent = '';
+    hub.send(id, { t: 'you', num: p.num, color: p.color, name: p.label });
+    hub.tell(id, current ? `Playing ${currentDef.name}` : '');
+    syncPads(); renderLobby();
+  }
+
+  function markLeft(p) { p.connected = false; p.leftAt = Date.now(); p.input = blank(); renderLobby(); }
+
+  // A phone that drops out keeps its place for 15 seconds in case it reconnects.
+  setInterval(() => {
+    for (const p of hub.list()) if (!p.connected && Date.now() - p.leftAt > 15000) {
+      hub.players.delete(p.id); current?.onLeave?.(p); renderLobby();
+    }
+  }, 1000);
+
+  // ---- The host phone: the hotspot phone (gateway) if present, otherwise the first phone to join ----
+  let fallbackHost = null;
+  function computeHost() {
+    const list = hub.list();
+    let h = list.find((p) => p.gw) || list.find((p) => p.id === fallbackHost);
+    if (!h) h = list.filter((p) => p.connected).sort((a, b) => a.joinedAt - b.joinedAt)[0];
+    if (h && !h.gw) fallbackHost = h.id;
+    const id = h ? h.id : null;
+    if (id !== hub.hostId) { hub.hostId = id; renderLobby(); }
+  }
+  const isPaused = () => !!current && !hub.players.get(hub.hostId)?.connected;
+
+  // Tell each phone which controller to show. Only changes are sent.
+  function layoutFor(p) {
+    const host = p.id === hub.hostId;
+    if (!current) return host ? { kind: 'menu', back: setupIdx !== null || acctOpen } : { kind: 'wait', text: 'In the lobby: waiting for the host to start' };
+    if (isPaused()) return { kind: 'wait', text: 'Paused: the host phone disconnected' };
+    if (current.ended) return host ? { kind: 'next', text: current.endText || 'Round over' } : { kind: 'wait', text: 'Waiting for the host…' };
+    return { kind: currentDef.controls || 'stick', back: host };
+  }
+  function syncPads() {
+    computeHost();
+    for (const p of hub.list()) {
+      if (!p.connected) continue;
+      const l = { t: 'layout', ...layoutFor(p), host: p.id === hub.hostId };
+      const s = JSON.stringify(l);
+      if (s !== p.layoutSent) { p.layoutSent = s; hub.send(p.id, l); }
+    }
+  }
+  setInterval(syncPads, 150);
+
+  // Buttons from phones: only the host phone steers the menu and ends or advances games.
+  function onButton(p, b) {
+    if (current && !isPaused() && current.onButton?.(p, b)) return; // game buttons (any player)
+    if (p.id !== hub.hostId) return;
+    if (!current) {
+      if (b === 'ok') activate();
+      else if (b === 'home') { closeSetup(); closeAccounts(); }
+      else if (['up', 'down', 'left', 'right'].includes(b)) moveFocus(b);
+    } else if (b === 'home') stop();
+    else if (b === 'next' && current.ended) { current.next(); syncPads(); }
+  }
+
+  // ---- Join QR code ----
+  let joinUrl = '';
+  async function refreshAddress() {
+    if (Isle.mode('game')) { // online or solo: no network address to show; friends in the room type this screen's code
+      const code = Isle.mode('game') === 'cloud' ? Isle.screenCode() : '', st = document.querySelector('.join .step');
+      $('noNet').hidden = true; $('miniQr').hidden = true; $('corner').hidden = true; $('alts').innerHTML = '';
+      document.querySelector('.join h3').textContent = code ? 'Friends in the room' : 'Players';
+      st.hidden = !code; $('qr').hidden = !code; $('url').textContent = '';
+      if (code) { st.textContent = 'Open ' + location.host + '/play and type ' + code; const u = Isle.pair.joinUrl(code); if (u !== joinUrl) { joinUrl = u; QR.draw($('qr'), u, 260); } }
+      return;
+    }
+    try {
+      const info = await (await fetch('/info')).json();
+      const addrs = info.addresses.map((a) => a.address);
+      const host = joinUrl && addrs.includes(new URL(joinUrl).hostname) ? new URL(joinUrl).hostname : addrs[0];
+      setJoinUrl(host ? `http://${host}:${info.port}/pad` : '', addrs);
+    } catch {}
+  }
+  function setJoinUrl(url, addrs) {
+    const changed = url !== joinUrl; joinUrl = url;
+    $('noNet').hidden = !!url; $('qr').hidden = !url; $('miniQr').hidden = !url;
+    $('url').textContent = url;
+    if (url && changed) { QR.draw($('qr'), url, 260); QR.draw($('miniQr'), url, 96); }
+    const others = addrs.filter((a) => url && a !== new URL(url).hostname);
+    $('alts').innerHTML = others.length ? '<div style="font-size:12px;color:var(--muted);margin-top:8px">Not working? Try:</div>' : '';
+    for (const a of others) {
+      const b = document.createElement('button'); b.textContent = a;
+      b.onclick = () => setJoinUrl(`http://${a}:${new URL(url).port}/pad`, addrs);
+      $('alts').appendChild(b);
+    }
+  }
+
+  // ---- Menu ----
+  function renderLobby() {
+    const list = hub.list();
+    $('players').innerHTML = list.length ? '' : '<span style="color:var(--muted);font-size:14px">No phones connected yet</span>';
+    for (const p of list) {
+      const c = document.createElement('span'); c.className = 'chip' + (p.connected ? '' : ' off');
+      c.innerHTML = `<i style="background:${p.color}"></i>${p.id === hub.hostId ? '👑 ' : ''}`; c.append(p.label);
+      $('players').appendChild(c);
+    }
+    const any = list.some((p) => p.connected);
+    document.querySelectorAll('.card:not(.acct)').forEach((c) => (c.disabled = !any));
+    $('goBtn').disabled = !any;
+    $('hint').textContent = any ? 'The host phone (👑) presses OK to go in. On the laptop, Enter works too.' : 'Waiting for at least one phone to join.';
+    $('setupHint').textContent = any ? 'Host phone: arrows move, OK changes or starts, ← goes back. Laptop: arrow keys, Enter, Esc.' : 'Waiting for a phone to join.';
+    if (setupIdx !== null) renderSettings();
+  }
+
+  // ---- Game setup: bots and their skill, shown after a game is picked ----
+  let setupIdx = null;
+  function botsFor(def) { if (def.fixedBots) return def.fixedBots; return Math.min(8, Math.max(settings.bots, (def.minPlayers || 1) - hub.list().length)); }
+  function renderSettings() {
+    const def = GAMES[setupIdx];
+    if (!def) return;
+    $('botsBtn').hidden = !!def.fixedBots; $('botsBtn').style.display = def.fixedBots ? 'none' : '';
+    $('botsBtn').innerHTML = `🤖 Bots: <span>${settings.bots}</span>`;
+    $('skillBtn').innerHTML = `🎯 Bot skill: <span>${SKILLS[settings.skill]}</span>`;
+    $('worldBtn').hidden = !def.newWorld;
+    $('worldBtn').innerHTML = `🌍 World: <span>${newWorld ? 'Start a new one' : 'Carry on'}</span>`;
+    const n = botsFor(def);
+    $('botNote').textContent = def.fixedBots ? `${def.name} always has its clan of ${def.fixedBots} bots (more are born over time).` : n > settings.bots ? `${def.name} needs at least ${def.minPlayers} players, so ${n} bot${n > 1 ? 's' : ''} will join.` : '';
+    if (def.newWorld && newWorld) $('botNote').textContent = 'A new world replaces the saved one, and everyone starts again with empty hands.';
+  }
+  let newWorld = false;
+  $('worldBtn').onclick = () => { newWorld = !newWorld; renderSettings(); setFocus('world'); };
+  function openSetup(i) {
+    const def = GAMES[i];
+    if (!def || current || !hub.list().some((p) => p.connected)) return;
+    setupIdx = i; newWorld = false;
+    $('setupIcon').textContent = def.icon; $('setupName').textContent = def.name; $('setupDesc').textContent = def.desc;
+    $('setup').hidden = false;
+    renderSettings(); renderLobby(); setFocus('go'); syncPads();
+  }
+  function closeSetup() {
+    if (setupIdx === null) return;
+    const i = setupIdx; setupIdx = null;
+    $('setup').hidden = true;
+    renderLobby(); setFocus('g' + i); syncPads();
+  }
+  $('backBtn').onclick = closeSetup;
+  $('goBtn').onclick = () => { if (setupIdx !== null) start(setupIdx); };
+  $('botsBtn').onclick = () => { settings.bots = (settings.bots + 1) % (MAX_BOTS + 1); saveSettings(); renderSettings(); setFocus('bots'); };
+  $('skillBtn').onclick = () => { settings.skill = (settings.skill + 1) % SKILLS.length; saveSettings(); renderSettings(); setFocus('skill'); };
+
+  // The lobby: your world's stats, who is here, and one button to go in.
+  let worldStats = null;
+  async function loadStats() {
+    try {
+      const st = window.Isle && Isle.store('game');
+      const s = st ? await st.load() : await (await fetch('/save/outpost')).json();
+      if (!s || s.v !== 1) { worldStats = { fresh: true }; }
+      else {
+        const homes = new Set(), own = (s.builds || []).length;
+        worldStats = { day: Math.floor((+s.time || 0) / 420) + 1, buildings: own, visited: (s.visited || []).length, islands: s.gen === 2 ? 6 : 1, clan: Object.keys(s.clan || {}).length, wood: (s.stock || {}).wood | 0, stone: (s.stock || {}).stone | 0 };
+      }
+    } catch { worldStats = null; }
+    renderWorld();
+  }
+  function renderWorld() {
+    const el = $('world'); if (!el) return;
+    const w = worldStats;
+    if (!w) { el.innerHTML = '<div class="muted">Your island</div>'; return; }
+    if (w.fresh) { el.innerHTML = '<h3>A new island</h3><p class="muted">Nothing built yet. Gather wood and make a start.</p>'; return; }
+    const stat = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+    el.innerHTML = `<h3>Your island</h3><div class="stats">${stat(w.day, 'Day')}${stat(w.visited + '/' + w.islands, 'Islands visited')}${stat(w.buildings, 'Buildings')}${stat(w.clan, 'Clan bots')}${stat(w.wood + ' · ' + w.stone, 'Wood · Stone')}</div>`;
+  }
+  function renderCards() {
+    $('cards').innerHTML = '<div class="wcard" id="world"></div>';
+    GAMES.forEach((g, i) => {
+      const b = document.createElement('button');
+      b.className = 'card start'; b.dataset.nav = ''; b.dataset.key = 'g' + i;
+      b.innerHTML = `<div class="icon">${g.icon}</div><h2>Enter your island</h2>`;
+      b.onclick = () => { if (hub.list().some((p) => p.connected)) { newWorld = false; start(i); } }; // one game: no setup screen, it just starts
+      $('cards').appendChild(b);
+    });
+    loadStats();
+    const a = document.createElement('button');
+    a.hidden = Isle.mode('game'); // sign-ins and PIN resets only exist on the local server
+    a.className = 'card acct'; a.dataset.nav = ''; a.dataset.key = 'acct';
+    a.innerHTML = '<div class="icon">👥</div><h2>Players</h2><p>Everyone who has signed in, and PIN resets.</p><span class="tag">Accounts</span>';
+    a.onclick = openAccounts;
+    $('cards').appendChild(a);
+    renderLobby(); applyFocus();
+  }
+
+  // Blinking border, moved by the host phone's arrows (or the laptop's arrow keys).
+  let focusKey = 'g0';
+  const navItems = () => [...document.querySelectorAll(acctOpen ? '#accounts [data-nav]' : setupIdx === null ? '#cards [data-nav]' : '#setup [data-nav]')].filter((el) => !el.hidden && el.style.display !== 'none');
+
+  // ---- Players (accounts) panel ----
+  let acctOpen = false, acctList = [];
+  function openAccounts() {
+    if (current || replaced) return;
+    acctOpen = true; $('accounts').hidden = false; $('acctNote').textContent = '';
+    ws?.readyState === 1 && ws.send(JSON.stringify({ t: 'accounts' }));
+    renderAccounts(acctList); setFocus('close'); syncPads();
+  }
+  function closeAccounts() {
+    if (!acctOpen) return;
+    acctOpen = false; $('accounts').hidden = true; setFocus('acct'); syncPads();
+  }
+  $('acctClose').onclick = closeAccounts;
+  const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return !t ? '' : m < 2 ? 'just now' : m < 120 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
+  function renderAccounts(list) {
+    acctList = list;
+    $('acctList').innerHTML = list.length ? '' : '<div style="color:var(--muted)">Nobody has signed in yet.</div>';
+    list.forEach((a, i) => {
+      const row = document.createElement('div'); row.className = 'acctRow';
+      row.innerHTML = `<span class="dot${a.online ? ' on' : ''}"></span><div class="nm"></div>`;
+      row.querySelector('.nm').append(a.name);
+      const sm = document.createElement('small');
+      sm.textContent = (a.online ? 'Playing now' : 'Last seen ' + ago(a.seen)) + ` · ${a.phones} phone${a.phones === 1 ? '' : 's'}` + (a.reset ? ' · PIN reset: their next PIN becomes the new one' : '');
+      row.querySelector('.nm').appendChild(sm);
+      const b = document.createElement('button'); b.className = 'set'; b.dataset.nav = ''; b.dataset.key = 'r' + i;
+      b.textContent = a.reset ? 'PIN cleared' : 'Reset PIN'; b.disabled = a.reset;
+      b.onclick = () => { ws.send(JSON.stringify({ t: 'resetpin', key: a.key })); $('acctNote').textContent = `${a.name}'s PIN is cleared. Next time they sign in with "I have an account", the PIN they type becomes their new one.`; };
+      row.appendChild(b); $('acctList').appendChild(row);
+    });
+    if (acctOpen) applyFocus();
+  }
+  function applyFocus() { for (const el of navItems()) el.classList.toggle('focus', el.dataset.key === focusKey); }
+  function setFocus(key) { focusKey = key; applyFocus(); }
+  function moveFocus(dir) {
+    const items = navItems(), cur = items.find((el) => el.dataset.key === focusKey) || items[0];
+    if (!cur) return;
+    const a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    const [dx, dy] = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[dir];
+    let best = null, bestScore = Infinity;
+    for (const el of items) {
+      if (el === cur) continue;
+      const r = el.getBoundingClientRect(), vx = r.left + r.width / 2 - ax, vy = r.top + r.height / 2 - ay;
+      const along = vx * dx + vy * dy, across = Math.abs(vx * dy - vy * dx);
+      if (along <= 4) continue;
+      const score = along + across * 2;
+      if (score < bestScore) { bestScore = score; best = el; }
+    }
+    if (best) { setFocus(best.dataset.key); best.scrollIntoView({ block: 'nearest' }); }
+  }
+  function activate() { navItems().find((el) => el.dataset.key === focusKey)?.click(); }
+
+  // ---- Running a game ----
+  const canvas = $('game'), ctx = canvas.getContext('2d');
+  let last = 0;
+
+  function start(i) {
+    const def = GAMES[i];
+    if (!def || current || currentDef || !hub.list().some((p) => p.connected)) return;
+    // Bots from the setup screen, plus extra ones if the game needs more players.
+    const n = botsFor(def);
+    setupIdx = null; $('setup').hidden = true; focusKey = 'g' + i;
+    hub.bots = Array.from({ length: n }, (_, k) => ({
+      id: '#b' + (k + 1), num: k + 1, label: 'B' + (k + 1), tag: 'B' + (k + 1),
+      color: BOT_COLORS[k % BOT_COLORS.length], bot: true, connected: true, input: blank(),
+    }));
+    for (const p of hub.list()) p.input = blank();
+    hub.tellAll(`Playing ${def.name}`);
+    hub.newWorld = !!(def.newWorld && newWorld); newWorld = false;
+    currentDef = def;
+    Loading.show(hub.newWorld ? 'Raising a new island…' : 'Loading your island…');
+    $('menu').style.display = 'none'; $('play').style.display = 'block';
+    setTimeout(() => { // let the loading screen appear before the heavy work starts
+      if (currentDef !== def) return;
+      current = def.create(hub);
+      syncPads();
+      last = performance.now();
+      requestAnimationFrame(frame);
+    }, 60);
+  }
+
+  function stop() {
+    if (!current) return;
+    current.destroy?.(); current = null; currentDef = null; hub.bots = [];
+    $('play').style.display = 'none'; $('menu').style.display = ''; Loading.hide();
+    hub.tellAll('Back at the menu');
+    renderCards(); syncPads();
+  }
+
+  function frame(now) {
+    if (!current) return;
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const dpr = window.devicePixelRatio || 1, w = innerWidth, h = innerHeight;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const paused = isPaused();
+    if (!$('loading').classList.contains('gone')) $('loadText').textContent = paused ? 'Waiting for the host phone to connect…' : loadErr || Loading.base; // say why it is taking long
+    if (!paused) current.update(dt);
+    current.draw(ctx, w, h);
+    if (current._base?.view().ready) Loading.hide();
+    if (paused) Kit.banner(ctx, w, h, 'Paused', 'The host phone disconnected. Reconnect it to carry on.', 'Laptop: Esc for the menu');
+    requestAnimationFrame(frame);
+  }
+
+  addEventListener('keydown', (e) => {
+    const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
+    if (e.key === 'Escape') { if (current) stop(); else { closeSetup(); closeAccounts(); } }
+    else if (!current && dir) { e.preventDefault(); moveFocus(dir); }
+    else if (!current && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activate(); }
+    else if (current?.ended && (e.key === 'Enter' || e.key === ' ')) { current.next(); syncPads(); }
+  });
+
+  if (new URLSearchParams(location.search).has('kb')) { const h = $('kbHint'); h.hidden = false; setTimeout(() => { h.style.opacity = 0; }, 15000); setTimeout(() => { h.hidden = true; }, 17000); }
+
+  // Load the games, then show the menu.
+  const files = ['games/kit.js', 'games/outpost.js', 'games/outpost3d.js'];
+  (async () => {
+    for (const f of files) await new Promise((ok) => {
+      const s = document.createElement('script'); s.src = f; s.onload = s.onerror = ok; document.head.appendChild(s);
+    });
+    GAMES.engine = GAMES.splice(GAMES.findIndex((g) => g.id === 'outpost'), 1); // the flat island is the engine under Islemates, not a game of its own
+    if (!Isle.mode('game') && location.protocol === 'https:') { location.replace('/start'); return; } // online and not paired yet
+    if (Isle.mode('game') === 'solo') { // game and controller on this one phone: no menu, straight into the island
+      Isle.mountSolo();
+      const go = setInterval(() => { if (current || currentDef) return clearInterval(go); if (hub.list().some((p) => p.connected)) { clearInterval(go); start(0); } }, 200);
+    }
+    renderCards(); connect(); refreshAddress(); setInterval(refreshAddress, 3000);
+    Loading.hide();
+  })();
+</script>
+</body>
+</html>
