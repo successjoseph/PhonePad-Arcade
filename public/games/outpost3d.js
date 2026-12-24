@@ -986,6 +986,17 @@ GAMES.push({
       for (const q of views) hud(ctx, v, q);
       if (count > 1) { ctx.fillStyle = '#0d0f1c'; ctx.fillRect(w / 2 - 2, 0, 4, h); if (rows > 1) ctx.fillRect(0, h / 2 - 2, w, 4); }
       if (v.banner) Kit.banner(ctx, w, h, v.banner.big, v.banner.small, '');
+      const g = v.goal;
+      if (g) { // goal chip, top centre
+        const line = g.done ? '🏆 ' + g.text : `🎯 ${g.n}/${g.total}  ${g.text}${g.prog ? '  ' + g.prog : ''}`;
+        ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const bw = Math.min(w - 20, (ctx.measureText(line)?.width ?? 300) + 36), by = count > 2 ? h / 2 - 16 : 10;
+        ctx.fillStyle = 'rgba(8,10,22,.78)'; ctx.beginPath(); ctx.roundRect(w / 2 - bw / 2, by, bw, 32, 16); ctx.fill();
+        ctx.strokeStyle = g.done ? '#7a6320' : '#2f5a4e'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = g.done ? '#ffd166' : '#7cf0c5'; ctx.fillText(line, w / 2, by + 17, bw - 20);
+        if (g.hint && !g.done) { ctx.font = '13px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillText(g.hint, w / 2, by + 44); }
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      }
     }
 
     function project(q, x, y, z) {

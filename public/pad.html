@@ -160,6 +160,13 @@
   #jEdit { display: none; position: absolute; z-index: 5; left: 50%; bottom: 8px; transform: translateX(-50%); gap: 8px; align-items: center; background: #000a; padding: 6px 10px; border-radius: 12px; }
   .editing #jEdit { display: flex; }
   #jEdit button { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: 600 14px system-ui; }
+  #goal { position: fixed; top: 4px; left: 50%; transform: translateX(-50%); z-index: 6; pointer-events: none; max-width: 70vw; padding: 3px 12px; border-radius: 999px; background: #000b; border: 1px solid #2f5a4e; color: #7cf0c5; font: 700 12px system-ui; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #goal[hidden], #acctBtn[hidden], #acctBox[hidden] { display: none; }
+  #acctBtn { height: 44px; min-width: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 20px; }
+  #acctBox { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: #000c; padding: 16px; }
+  .abox { width: min(340px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 12px; text-align: center; }
+  .abox input { height: 46px; border-radius: 12px; border: 1px solid var(--line); background: #0d0f1c; color: var(--text); font: 600 18px system-ui; text-align: center; user-select: text; -webkit-user-select: text; }
+  #goal.done { color: #ffd166; border-color: #7a6320; }
   .spin { width: 44px; height: 44px; margin: 0 auto 14px; border-radius: 50%; border: 4px solid #2a3050; border-top-color: #7cf0c5; animation: turn .9s linear infinite; }
   @keyframes turn { to { transform: rotate(360deg); } }
 </style>
@@ -170,8 +177,17 @@
   <div id="badge">…</div>
   <div id="msg"></div>
   <div id="status">Connecting…</div>
+  <button id="acctBtn" hidden aria-label="Your account">👤</button>
 </div>
+<div id="acctBox" hidden><div class="abox">
+  <div class="big">Your account</div>
+  <input id="acctName" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Your name">
+  <div class="err" id="acctErr"></div>
+  <div class="row2"><button class="abtn small" id="acctClose">Close</button><button class="abtn small primary" id="acctSave">Save name</button></div>
+  <button class="abtn small" id="acctOut">Sign out</button>
+</div></div>
 
+<div id="goal" hidden></div>
 <div class="view on" id="vWait"><div class="center"><div class="spin"></div><div class="big" id="waitText">Connecting…</div><div class="muted" id="waitSub"></div>
   <button id="switch" hidden>Not you? Switch player</button></div></div>
 
@@ -203,7 +219,7 @@
     <button data-b="left" data-repeat>◀</button><button class="ok" data-b="ok">OK</button><button data-b="right" data-repeat>▶</button>
     <span></span><button data-b="down" data-repeat>▼</button><span></span>
   </div>
-  <div class="muted">You're the host. Move the blinking border on the laptop, then press OK.</div>
+  <div class="muted">You're the host. When everyone is here, press OK to enter the island.</div>
 </div></div>
 
 <div class="view" id="vStick"><div class="zone" id="stickZone" style="left:0;right:0"><div class="label">Touch and drag anywhere to move</div></div></div>
@@ -272,6 +288,8 @@
         num = m.num; document.documentElement.style.setProperty('--c', m.color);
         document.querySelector('meta[name=theme-color]').content = m.color; badge();
       } else if (m.t === 'msg') { $('msg').textContent = m.text; }
+      else if (m.t === 'goal') { const g = $('goal'); g.hidden = false; g.classList.toggle('done', !!m.done); g.textContent = m.done ? '🏆 ' + m.text : `🎯 ${m.n}/${m.total}  ${m.text}${m.prog ? ' ' + m.prog : ''}`; g.title = m.hint || ''; }
+      else if (m.t === 'named') { if (m.err) $('acctErr').textContent = m.err; else { myName = m.name; badge(); $('acctBox').hidden = true; $('acctErr').textContent = ''; } }
       else if (m.t === 'layout') { if (signedIn) setLayout(m); }
       else if (m.t === 'auth') onAuth(m);
       else if (m.t === 'kit') showKit(m);
@@ -306,9 +324,15 @@
     $('nextText').textContent = l.text || 'Round over';
     host = !!l.host; badge();
     $('back').style.display = l.back ? 'block' : 'none'; disarm();
+    $('acctBtn').hidden = !(Isle.mode('pad') === 'cloud' && (l.kind === 'wait' || l.kind === 'menu'));
+    if ($('acctBtn').hidden) $('acctBox').hidden = true;
     for (const s of sticks) s.reset();
     orient();
   }
+  $('acctBtn').onclick = () => { $('acctName').value = myName; $('acctErr').textContent = ''; $('acctBox').hidden = false; };
+  $('acctClose').onclick = () => { $('acctBox').hidden = true; };
+  $('acctSave').onclick = () => { const n = $('acctName').value.trim(); if (n === myName) { $('acctBox').hidden = true; return; } send({ t: 'rename', name: n }); };
+  $('acctOut').onclick = () => send({ t: 'signout' });
 
   // ---- Signing in: a known phone is signed in by the laptop; otherwise pick a name and a PIN ----
   let mode = 'new', pin = '', firstPin = '';

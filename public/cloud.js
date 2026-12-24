@@ -71,6 +71,7 @@
       else if (m.t === 'btn' && /^[a-z0-9:_]{1,24}$/.test(m.b)) s.emit({ t: 'btn', id, b: m.b });
       else if (m.t === 'view') s.emit({ t: 'view', id, x: within(m.x, 0, 512), y: within(m.y, 0, 512), z: within(m.z, 8, 400) });
       else if (m.t === 'signout') drop(id);
+      else if (m.t === 'rename') s.emit({ t: 'rename', id, name: String(m.name || '').slice(0, 12) });
     });
     const timer = setInterval(() => { for (const [id, at] of seen) if (Date.now() - at > 7000) drop(id); }, 2000);
     s.send = (str) => {
@@ -95,6 +96,14 @@
         else { pend = m; clearTimeout(timer); timer = setTimeout(() => { if (pend) { lastAt = Date.now(); push(pend); pend = null; } }, 40); }
       } else if (m.t === 'padcfg') { write('isle.padcfg', m.cfg || null); if (enabled && mode('pad') === 'cloud') rpc('save_pad_cfg', { p_cfg: m.cfg || null }).catch(() => {}); }
       else if (m.t === 'signout') { push(m); auth.signOut().then(() => { location.href = '/join.html'; }); }
+      else if (m.t === 'rename') { // the account's display name, kept in the profile
+        rpc('set_my_name', { p_name: m.name }).then((r) => {
+          name = r.name;
+          const me = read('isle.me'), pr = read('isle.pair');
+          if (me) write('isle.me', { ...me, name }); if (pr) write('isle.pair', { ...pr, name });
+          push({ t: 'rename', name }); s.emit({ t: 'named', name });
+        }).catch((e) => s.emit({ t: 'named', err: String(e.message || e).replace(/^.*?:\s*/, '') }));
+      }
       else push(m);
     };
     tr.start(async () => {

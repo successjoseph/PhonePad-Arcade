@@ -27,6 +27,16 @@
   .card .icon { font-size: 34px; }
   .card h2 { margin: 8px 0 4px; font-size: 21px; }
   .card p { margin: 0; color: var(--muted); font-size: 14px; }
+  .cards { display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
+  .wcard { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; }
+  .wcard h3 { margin: 0 0 12px; font-size: 20px; }
+  .wcard p { margin: 0; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .stat b { display: block; font-size: 24px; } .stat span { color: var(--muted); font-size: 13px; }
+  .muted { color: var(--muted); }
+  .card.start { display: flex; align-items: center; gap: 14px; justify-content: center; padding: 22px; background: var(--accent); color: #0d0f1c; border-color: var(--accent); }
+  .card.start h2 { margin: 0; font-size: 26px; }
+  .card.start.focus { border-color: #fff; }
   .card .tag { display: inline-block; margin-top: 10px; font-size: 12px; color: var(--accent); border: 1px solid #2f5a4e; border-radius: 999px; padding: 1px 9px; }
   .setRow { display: flex; gap: 14px; margin-top: 22px; flex-wrap: wrap; align-items: center; }
   .set { padding: 12px 18px; font-weight: 600; }
@@ -88,7 +98,7 @@
 <div id="menu">
   <div>
     <h1><img src="/art/logo.png" alt="Islemates" style="height:84px;display:block"></h1>
-    <p class="sub">The host phone (👑, the one sharing its hotspot) picks: arrows move, OK chooses.</p>
+    <p class="sub">Lobby: wait for your friends, then the host presses OK to go in.</p>
     <div class="cards" id="cards"></div>
     <div id="setup" class="overlay" hidden><div class="panel">
       <div class="setupHead"><div class="icon" id="setupIcon"></div><div><h2 id="setupName"></h2><p id="setupDesc"></p></div></div>
@@ -175,6 +185,7 @@
       else if (m.t === 'join') join(m.id, m.gw, m.name, m.acct);
       else if (m.t === 'accounts') renderAccounts(m.list);
       else if (!p) return;
+      else if (m.t === 'rename') { if (m.name) { p.label = m.name; p.tag = m.name.slice(0, 1).toUpperCase(); renderLobby(); } }
       else if (m.t === 'leave') markLeft(p);
       else if (m.t === 'gw') p.gw = m.gw;
       else if (m.t === 'in') p.raw = m, p.input = { ...unit(m.x, m.y), ...unit2(m.x2, m.y2) };
@@ -231,7 +242,7 @@
   // Tell each phone which controller to show. Only changes are sent.
   function layoutFor(p) {
     const host = p.id === hub.hostId;
-    if (!current) return host ? { kind: 'menu', back: setupIdx !== null || acctOpen } : { kind: 'wait', text: 'Waiting for the host to pick a game' };
+    if (!current) return host ? { kind: 'menu', back: setupIdx !== null || acctOpen } : { kind: 'wait', text: 'In the lobby: waiting for the host to start' };
     if (isPaused()) return { kind: 'wait', text: 'Paused: the host phone disconnected' };
     if (current.ended) return host ? { kind: 'next', text: current.endText || 'Round over' } : { kind: 'wait', text: 'Waiting for the host…' };
     return { kind: currentDef.controls || 'stick', back: host };
@@ -296,7 +307,7 @@
     const any = list.some((p) => p.connected);
     document.querySelectorAll('.card:not(.acct)').forEach((c) => (c.disabled = !any));
     $('goBtn').disabled = !any;
-    $('hint').textContent = any ? 'Host phone: arrows move, OK picks. Laptop: arrow keys and Enter also work.' : 'Waiting for at least one phone to join.';
+    $('hint').textContent = any ? 'The host phone (👑) presses OK to go in. On the laptop, Enter works too.' : 'Waiting for at least one phone to join.';
     $('setupHint').textContent = any ? 'Host phone: arrows move, OK changes or starts, ← goes back. Laptop: arrow keys, Enter, Esc.' : 'Waiting for a phone to join.';
     if (setupIdx !== null) renderSettings();
   }
@@ -337,15 +348,38 @@
   $('botsBtn').onclick = () => { settings.bots = (settings.bots + 1) % (MAX_BOTS + 1); saveSettings(); renderSettings(); setFocus('bots'); };
   $('skillBtn').onclick = () => { settings.skill = (settings.skill + 1) % SKILLS.length; saveSettings(); renderSettings(); setFocus('skill'); };
 
+  // The lobby: your world's stats, who is here, and one button to go in.
+  let worldStats = null;
+  async function loadStats() {
+    try {
+      const st = window.Isle && Isle.store('game');
+      const s = st ? await st.load() : await (await fetch('/save/outpost')).json();
+      if (!s || s.v !== 1) { worldStats = { fresh: true }; }
+      else {
+        const homes = new Set(), own = (s.builds || []).length;
+        worldStats = { day: Math.floor((+s.time || 0) / 420) + 1, buildings: own, visited: (s.visited || []).length, islands: s.gen === 2 ? 6 : 1, goal: s.goal | 0, clan: Object.keys(s.clan || {}).length, wood: (s.stock || {}).wood | 0, stone: (s.stock || {}).stone | 0 };
+      }
+    } catch { worldStats = null; }
+    renderWorld();
+  }
+  function renderWorld() {
+    const el = $('world'); if (!el) return;
+    const w = worldStats;
+    if (!w) { el.innerHTML = '<div class="muted">Your island</div>'; return; }
+    if (w.fresh) { el.innerHTML = '<h3>A new island</h3><p class="muted">Nothing built yet. Your first goal: gather 10 wood.</p>'; return; }
+    const stat = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+    el.innerHTML = `<h3>Your island</h3><div class="stats">${stat(w.day, 'Day')}${stat(w.goal + '/' + (w.islands > 1 ? 11 : 8), 'Goals')}${stat(w.visited + '/' + w.islands, 'Islands visited')}${stat(w.buildings, 'Buildings')}${stat(w.clan, 'Clan bots')}${stat(w.wood + ' · ' + w.stone, 'Wood · Stone')}</div>`;
+  }
   function renderCards() {
-    $('cards').innerHTML = '';
+    $('cards').innerHTML = '<div class="wcard" id="world"></div>';
     GAMES.forEach((g, i) => {
       const b = document.createElement('button');
-      b.className = 'card'; b.dataset.nav = ''; b.dataset.key = 'g' + i;
-      b.innerHTML = `<div class="icon">${g.icon}</div><h2>${g.name}</h2><p>${g.desc}</p><span class="tag">${{ twin: '2 joysticks', survive: '2 joysticks + bag', tpp: '3D, up to 4 views', stick: '1 joystick' }[g.controls] || '1 joystick'}</span>`;
+      b.className = 'card start'; b.dataset.nav = ''; b.dataset.key = 'g' + i;
+      b.innerHTML = `<div class="icon">${g.icon}</div><h2>Enter your island</h2>`;
       b.onclick = () => { if (hub.list().some((p) => p.connected)) { newWorld = false; start(i); } }; // one game: no setup screen, it just starts
       $('cards').appendChild(b);
     });
+    loadStats();
     const a = document.createElement('button');
     a.hidden = Isle.mode('game'); // sign-ins and PIN resets only exist on the local server
     a.className = 'card acct'; a.dataset.nav = ''; a.dataset.key = 'acct';
