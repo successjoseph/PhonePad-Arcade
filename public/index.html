@@ -343,7 +343,7 @@
       const b = document.createElement('button');
       b.className = 'card'; b.dataset.nav = ''; b.dataset.key = 'g' + i;
       b.innerHTML = `<div class="icon">${g.icon}</div><h2>${g.name}</h2><p>${g.desc}</p><span class="tag">${{ twin: '2 joysticks', survive: '2 joysticks + bag', tpp: '3D, up to 4 views', stick: '1 joystick' }[g.controls] || '1 joystick'}</span>`;
-      b.onclick = () => openSetup(i);
+      b.onclick = () => { if (hub.list().some((p) => p.connected)) { newWorld = false; start(i); } }; // one game: no setup screen, it just starts
       $('cards').appendChild(b);
     });
     const a = document.createElement('button');

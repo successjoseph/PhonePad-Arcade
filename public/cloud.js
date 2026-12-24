@@ -29,6 +29,7 @@
   // ---- Accounts ----
   const auth = {
     async user() { if (!enabled) return null; const { data } = await (await sb()).auth.getUser(); return data?.user || null; },
+    async signInGoogle() { const { error } = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/join' + location.search } }); if (error) throw new Error(error.message); },
     async signUp(email, password, name) { const { data, error } = await (await sb()).auth.signUp({ email, password, options: { data: { name } } }); if (error) throw new Error(error.message); return data; },
     async signIn(email, password) { const { data, error } = await (await sb()).auth.signInWithPassword({ email, password }); if (error) throw new Error(error.message); const p = await rpc('my_profile'); write('isle.me', { uid: data.user.id, name: p?.name || 'Player' }); return data; },
     async signOut() { write('isle.pair', null); write('isle.me', null); if (enabled) { try { await rpc('close_my_pairings'); } catch {} await (await sb()).auth.signOut(); } },

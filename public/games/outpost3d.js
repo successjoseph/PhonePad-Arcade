@@ -6,7 +6,7 @@ GAMES.push({
   icon: '🏝️',
   controls: 'tpp',
   minPlayers: 1,
-  fixedBots: 8,
+  fixedBots: 2,
   newWorld: true,
   desc: 'Survive, build, and sail between islands with your clan. Your own camera, up to 4 views.',
 

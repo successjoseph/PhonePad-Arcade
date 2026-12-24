@@ -69,7 +69,8 @@ test('a boat sails over water, cannot enter land, and lets you step ashore', asy
   let shore = -1; // a land tile with water to its east and open land under the hero
   for (let y = 100; y < 160 && shore < 0; y++) for (let x = 100; x < 300; x++) {
     const i = y * W + x;
-    if (v.terrain[i] && !v.nodeT[i] && !v.terrain[i + 1] && !v.terrain[i + 2] && !v.terrain[i + 3] && !v.terrain[i + 4]) { shore = i; break; }
+    let open = !!v.terrain[i] && !v.nodeT[i]; for (let k = 1; k <= 14 && open; k++) if (v.terrain[i + k] || v.terrain[i + k - W] || v.terrain[i + k + W]) open = false;
+    if (open) { shore = i; break; }
   }
   assert.ok(shore > 0); const sx = shore % W, sy = Math.floor(shore / W);
   clearAround(v, sx, sy);
