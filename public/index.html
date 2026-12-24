@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Islemates</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>
   :root { --bg: #0d0f1c; --panel: #161a2e; --line: #2a3050; --text: #eef0ff; --muted: #9aa0c3; --accent: #7cf0c5; }
   * { box-sizing: border-box; }
@@ -64,9 +65,20 @@
   #corner { position: absolute; top: 8px; right: 10px; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; text-align: right; }
   #miniQr { border-radius: 4px; }
   @media (max-width: 900px) { #menu { grid-template-columns: 1fr; padding: 24px 16px; gap: 24px; } }
+  #loading { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    background: radial-gradient(circle at 50% 35%, #1c2a5a 0%, transparent 60%), var(--bg); transition: opacity .35s; }
+  #loading.gone { opacity: 0; pointer-events: none; }
+  #loading .logo { font-size: 72px; animation: bob 2.4s ease-in-out infinite; }
+  #loading h2 { margin: 0; font-size: 34px; letter-spacing: .04em; }
+  #loading .bar { width: min(280px, 60vw); height: 6px; border-radius: 3px; background: #1b2142; overflow: hidden; }
+  #loading .bar i { display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--accent); animation: slide 1.2s ease-in-out infinite; }
+  #loading p { margin: 0; color: var(--muted); }
+  @keyframes slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
 </style>
 </head>
 <body>
+<div id="loading"><div class="logo">🏝️</div><h2>Islemates</h2><div class="bar"><i></i></div><p id="loadText">Loading…</p></div>
 <div id="menu">
   <div>
     <h1>Islemates</h1>
@@ -125,6 +137,7 @@
   const SKILLS = ['Easy', 'Normal', 'Hard', 'Expert'];
   const MAX_BOTS = 6;
   const $ = (id) => document.getElementById(id);
+  const Loading = { show(text) { $('loadText').textContent = text || 'Loading…'; $('loading').classList.remove('gone'); }, hide() { $('loading').classList.add('gone'); } };
 
   // Bot settings, remembered on this laptop.
   const settings = { bots: 1, skill: 1 };
@@ -396,7 +409,7 @@
 
   function start(i) {
     const def = GAMES[i];
-    if (!def || current || !hub.list().some((p) => p.connected)) return;
+    if (!def || current || currentDef || !hub.list().some((p) => p.connected)) return;
     // Bots from the setup screen, plus extra ones if the game needs more players.
     const n = botsFor(def);
     setupIdx = null; $('setup').hidden = true; focusKey = 'g' + i;
@@ -408,17 +421,21 @@
     hub.tellAll(`Playing ${def.name}`);
     hub.newWorld = !!(def.newWorld && newWorld); newWorld = false;
     currentDef = def;
-    current = def.create(hub);
+    Loading.show(hub.newWorld ? 'Raising a new island…' : 'Loading your island…');
     $('menu').style.display = 'none'; $('play').style.display = 'block';
-    syncPads();
-    last = performance.now();
-    requestAnimationFrame(frame);
+    setTimeout(() => { // let the loading screen appear before the heavy work starts
+      if (currentDef !== def) return;
+      current = def.create(hub);
+      syncPads();
+      last = performance.now();
+      requestAnimationFrame(frame);
+    }, 60);
   }
 
   function stop() {
     if (!current) return;
     current.destroy?.(); current = null; currentDef = null; hub.bots = [];
-    $('play').style.display = 'none'; $('menu').style.display = '';
+    $('play').style.display = 'none'; $('menu').style.display = ''; Loading.hide();
     hub.tellAll('Back at the menu');
     renderCards(); syncPads();
   }
@@ -434,6 +451,7 @@
     const paused = isPaused();
     if (!paused) current.update(dt);
     current.draw(ctx, w, h);
+    if (current._base?.view().ready) Loading.hide();
     if (paused) Kit.banner(ctx, w, h, 'Paused', 'The host phone disconnected. Reconnect it to carry on.', 'Laptop: Esc for the menu');
     requestAnimationFrame(frame);
   }
@@ -447,15 +465,16 @@
   });
 
   // Load the games, then show the menu.
-  const files = ['games/kit.js', 'games/maze.js', 'games/snake.js', 'games/tag.js', 'games/trail.js',
-    'games/arena.js', 'games/waves.js', 'games/outpost.js', 'games/outpost3d.js'];
+  const files = ['games/kit.js', 'games/outpost.js', 'games/outpost3d.js'];
   (async () => {
     for (const f of files) await new Promise((ok) => {
       const s = document.createElement('script'); s.src = f; s.onload = s.onerror = ok; document.head.appendChild(s);
     });
+    GAMES.engine = GAMES.splice(GAMES.findIndex((g) => g.id === 'outpost'), 1); // the flat island is the engine under Islemates, not a game of its own
     if (!Isle.mode('game') && location.protocol === 'https:') { location.replace('/go.html'); return; } // online and not paired yet
     if (Isle.mode('game') === 'solo') Isle.mountSolo(); // game and controller on this one phone
     renderCards(); connect(); refreshAddress(); setInterval(refreshAddress, 3000);
+    Loading.hide();
   })();
 </script>
 </body>

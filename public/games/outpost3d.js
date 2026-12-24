@@ -1,19 +1,19 @@
-// Outpost 3D: the same island, rules and save as Outpost, seen in third person with one view per player (up to 4).
+// Islemates: the Outpost engine (rules, islands, save) seen in third person with one view per player (up to 4).
 // A small WebGL renderer of its own, so there is nothing to download.
 GAMES.push({
   id: 'outpost3d',
-  name: 'Outpost 3D',
-  icon: '🌲',
+  name: 'Islemates',
+  icon: '🏝️',
   controls: 'tpp',
   minPlayers: 1,
   fixedBots: 8,
   newWorld: true,
-  desc: 'The Outpost island in 3D, with your own camera. Up to 4 views. Same saved world as Outpost.',
+  desc: 'Survive, build, and sail between islands with your clan. Your own camera, up to 4 views.',
 
   create(hub) {
     const roaming = Object.create(hub, { freeRoam: { value: true } }); // players may split up
-    const base = GAMES.find((g) => g.id === 'outpost').create(roaming);
-    const WATER = 0, TREE = 1, ROCK = 2, ORE = 3, BUSH = 4;
+    const base = (GAMES.engine || GAMES).find((g) => g.id === 'outpost').create(roaming);
+    const WATER = 0, TREE = 1, ROCK = 2, ORE = 3, BUSH = 4, BOULDER = 5;
     const states = new Map(); // player id -> { use, bag, tab, cur, step, hp, buzzNight }
     const st = (p) => { let s = states.get(p.id); if (!s) states.set(p.id, (s = { use: false, bag: false, design: false, tab: 0, cur: 0, hp: null, grid: {}, gx: 50, gy: 50, lv: 0, dir: 0, qty: 10, row: 0, mx: 0, brush: 0, side: 4, sure: false, ctxSent: '', mopen: [] })); return s; };
     const yawOf = (p) => (p.raw?.x2 || 0) * Math.PI;
@@ -522,6 +522,46 @@ GAMES.push({
         tri([x + Math.cos(a) * r, y, z + Math.sin(a) * r], [x, y + h, z], [x + Math.cos(b) * r, y, z + Math.sin(b) * r], col);
       }
     }
+    // A rounded-looking clump of leaves or stone: two boxes turned against each other make an eight-sided lump.
+    function lump(x, y, z, r, h, col) { box(x, y, z, r * 2, h, r * 2, col, 0); box(x, y, z, r * 2, h, r * 2, col, Math.PI / 4); }
+    const shade = (c, f) => [c[0] * f, c[1] * f, c[2] * f];
+    function drawTree(v, i, X, G, Z) {
+      const h = (i * 37) % 10, k = 0.85 + h / 30, ground = v.terrain[i], T = performance.now() / 900;
+      const sway = Math.sin(T + i * 0.7) * 0.04, yaw0 = (i % 7) * 0.9;
+      if (ground === 1) { // palm on the sand: a leaning trunk and a crown of drooping fronds
+        const lean = 0.07 * (h % 3 - 1) + 0.05;
+        for (let j = 0; j < 4; j++) box(X + lean * j + sway * (j / 3), G + j * 0.5 * k, Z, 0.2 - j * 0.015, 0.52 * k, 0.2 - j * 0.015, [0.52 + j * 0.02, 0.38, 0.22]);
+        const tx = X + lean * 4 + sway, ty = G + 2 * k, tz = Z;
+        for (let a = 0; a < 6; a++) {
+          const yaw = yaw0 + a * 1.047, cx = Math.cos(yaw), cz = Math.sin(yaw);
+          box(tx + cx * 0.45, ty, tz + cz * 0.45, 0.95, 0.05, 0.2, [0.2, 0.55, 0.22], -yaw);
+          box(tx + cx * 1.0, ty - 0.22, tz + cz * 1.0, 0.45, 0.05, 0.17, [0.17, 0.48, 0.2], -yaw);
+        }
+        box(tx, ty - 0.1, tz, 0.16, 0.16, 0.16, [0.4, 0.28, 0.12]);
+      } else if (ground === 4) { // a wind-bent tree on the rocks
+        box(X, G, Z, 0.22, 0.55 * k, 0.22, [0.3, 0.22, 0.16]);
+        box(X + 0.1, G + 0.55 * k, Z, 0.2, 0.55 * k, 0.2, [0.32, 0.23, 0.16]);
+        lump(X + 0.3 + sway, G + 1.0 * k, Z, 0.85 * k, 0.3 * k, [0.17, 0.33, 0.22]);
+        lump(X - 0.05 + sway, G + 1.2 * k, Z + 0.1, 0.5 * k, 0.25 * k, [0.2, 0.38, 0.25]);
+      } else if (h === 9) { // birch: pale trunk, light narrow crown
+        box(X, G, Z, 0.17, 1.5 * k, 0.17, [0.9, 0.9, 0.84]); box(X, G + 0.55 * k, Z, 0.19, 0.08, 0.19, [0.2, 0.2, 0.2]); box(X, G + 1.0 * k, Z, 0.19, 0.07, 0.19, [0.2, 0.2, 0.2]);
+        lump(X + sway, G + 1.2 * k, Z, 0.5 * k, 0.6 * k, [0.5, 0.68, 0.26]); lump(X + sway * 1.4, G + 1.7 * k, Z, 0.34 * k, 0.45 * k, [0.58, 0.75, 0.3]);
+      } else { // a broad oak, a few turning gold
+        const leaf = h === 8 ? [0.78, 0.45, 0.14] : h < 4 ? [0.2, 0.5, 0.2] : [0.3, 0.58, 0.22];
+        box(X, G, Z, 0.32, 0.8 * k, 0.32, [0.38, 0.26, 0.15]);
+        lump(X + sway * 0.6, G + 0.65 * k, Z, 0.68 * k, 0.5 * k, shade(leaf, 0.85));
+        lump(X + 0.22 * k + sway, G + 1.0 * k, Z - 0.1, 0.46 * k, 0.45 * k, leaf);
+        lump(X - 0.15 * k + sway, G + 1.22 * k, Z + 0.08, 0.5 * k, 0.45 * k, shade(leaf, 1.1));
+      }
+    }
+    function drawBoulder(v, i, X, G, Z) { // big and grey; it shrinks as it is mined and swells as it heals
+      const s = 0.5 + 0.5 * Math.min(1, v.nodeA[i] / 40), yaw = (i % 11) * 0.6;
+      lump(X, G, Z, 0.95 * s, 0.85 * s, [0.5, 0.51, 0.57]);
+      lump(X + 0.2 * s, G + 0.7 * s, Z - 0.1 * s, 0.68 * s, 0.7 * s, [0.58, 0.59, 0.65]);
+      lump(X - 0.55 * s, G, Z + 0.35 * s, 0.5 * s, 0.55 * s, [0.45, 0.46, 0.52]);
+      lump(X + 0.55 * s, G, Z + 0.5 * s, 0.34 * s, 0.38 * s, [0.55, 0.56, 0.6]);
+      box(X + 0.15 * s, G + 1.38 * s, Z - 0.1 * s, 0.5 * s, 0.08, 0.4 * s, [0.3, 0.48, 0.25], yaw); // moss on top
+    }
     const rgb = (hex) => { const h = hex.length === 4 ? hex.replace(/[0-9a-f]/gi, '$&$&') : hex; return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255); };
 
     function buildTerrain(v) {
@@ -727,13 +767,9 @@ GAMES.push({
             if (!v.nodeT[i] || seen.has(i) || (x - c.x) ** 2 + (y - c.y) ** 2 > R * R) continue;
             seen.add(i);
             const X = x + 0.5, Z = y + 0.5, G = height(v, X, Z) - 0.05, t = v.nodeT[i];
-            if (t === TREE) {
-              const k = 0.85 + ((i * 37) % 10) / 30;
-              const sway = Math.sin(performance.now() / 900 + i * 0.7) * 0.04;
-              box(X, G, Z, 0.24, 0.9 * k, 0.24, [0.36, 0.24, 0.13]);
-              cone(X + sway * 0.6, G + 0.7 * k, Z, 0.7 * k, 1.3 * k, [0.14, 0.36, 0.17]);
-              cone(X + sway, G + 1.35 * k, Z, 0.52 * k, 1.1 * k, [0.18, 0.46, 0.21]);
-            } else if (t === ROCK || t === ORE) {
+            if (t === TREE) drawTree(v, i, X, G, Z);
+            else if (t === BOULDER) drawBoulder(v, i, X, G, Z);
+            else if (t === ROCK || t === ORE) {
               cone(X, G, Z, 0.55, 0.75, [0.55, 0.56, 0.62], 5);
               if (t === ORE) { box(X + 0.22, G + 0.3, Z + 0.1, 0.18, 0.18, 0.18, [0.95, 0.65, 0.2]); box(X - 0.2, G + 0.2, Z - 0.2, 0.18, 0.18, 0.18, [0.95, 0.65, 0.2]); }
             } else if (t === BUSH) {
@@ -771,7 +807,14 @@ GAMES.push({
         for (const side of [-0.22, 0.22]) { const [ex, ez] = at(r * 1.72, side * r); box(ex, g + 0.35 + r * 1.15, ez, 0.07, 0.07, 0.07, eye, w.dir); }
       }
       for (const e of v.present) {
-        const g = height(v, e.x, e.y, e.lv || 0) + (e.alt || 0), w = gait(e), a = smoothAim(e), c = Math.cos(a), s = Math.sin(a);
+        const g = height(v, e.x, e.y, e.lv || 0) + (e.alt || 0) + (e.boat ? 0.3 + Math.sin(performance.now() / 500) * 0.03 : 0), w = gait(e), a = smoothAim(e), c = Math.cos(a), s = Math.sin(a);
+        if (e.boat && e.dead <= 0) { // a small sailing boat under the hero
+          const hull = [0.5, 0.33, 0.18];
+          box(e.x, g - 0.32, e.y, 1.7, 0.3, 0.85, hull, a); box(e.x + c * 0.95, g - 0.22, e.y + s * 0.95, 0.45, 0.2, 0.4, hull, a);
+          for (const side of [-0.45, 0.45]) box(e.x - s * side, g - 0.05, e.y + c * side, 1.6, 0.08, 0.06, [0.62, 0.43, 0.22], a);
+          box(e.x - c * 0.45, g - 0.1, e.y - s * 0.45, 0.07, 1.7, 0.07, [0.4, 0.28, 0.15]);
+          box(e.x - c * 0.45 + c * 0.05, g + 0.35, e.y - s * 0.45 + s * 0.05, 0.04, 1.0, 0.7, [0.95, 0.93, 0.85], a + Math.PI / 2);
+        }
         if (e.dead > 0) { box(e.x, g, e.y, 1.1, 0.25, 0.45, [0.4, 0.4, 0.45], a); continue; }
         const col = e.hurt > 0 && Math.floor(e.hurt * 12) % 2 ? [1, 1, 1] : rgb(e.p.color), skin = [0.93, 0.74, 0.58];
         const at = (f, side) => [e.x + c * f - s * side, e.y + s * f + c * side];
@@ -866,7 +909,7 @@ GAMES.push({
         if (x < 0 || y < 0 || x >= v.W || y >= v.H) break;
         const i = y * v.W + x, t = v.nodeT[i], b = v.builds.get(i);
         const walled = b && (/wall|door/.test(b.k) || (b.edges && Object.values(b.edges).some((ed) => ed && !/fence/.test(ed.k || 'wall'))) || (b.levels && Object.keys(b.levels).length)); // walls and roofs of the new building system
-        if ((t === TREE || walled) && 1.2 + d * Math.sin(el) < (v.WALL_H || 2.2) + 0.6) { dist = Math.max(walled ? 2.4 : 1.4, d - 0.4); break; }
+        if ((t === TREE || t === BOULDER || walled) && 1.2 + d * Math.sin(el) < (v.WALL_H || 2.2) + 0.6) { dist = Math.max(walled ? 2.4 : 1.4, d - 0.4); break; }
       }
       const ex = px - fx * dist * Math.cos(el), ey = py - fy * dist * Math.cos(el);
       const eye = [ex, Math.max(height(v, ex, ey) + 0.5, g + 1.2 + dist * Math.sin(el)), ey];
@@ -877,7 +920,7 @@ GAMES.push({
     let lastDraw = 0, scale = 0.85, avg = 0, staticVerts = 0;
     function draw(ctx, w, h) {
       const v = base.view();
-      if (!gl) { Kit.clear(ctx, w, h); Kit.banner(ctx, w, h, 'No 3D here', 'This browser has WebGL turned off. Play Outpost instead.', ''); return; }
+      if (!gl) { Kit.clear(ctx, w, h); Kit.banner(ctx, w, h, 'No 3D here', 'This browser has WebGL turned off. Turn it on to play.', ''); return; }
       if (!v.ready) { Kit.clear(ctx, w, h); Kit.banner(ctx, w, h, 'Loading the island…', '', ''); return; }
       const mine = v.present.filter((e) => !e.p.bot).slice(0, 4), count = mine.length;
       if (!count) { Kit.clear(ctx, w, h); Kit.banner(ctx, w, h, 'Waiting for players', '', ''); return; }
@@ -994,7 +1037,7 @@ GAMES.push({
         for (let x = Math.max(0, Math.floor(x0 - pad)); x < Math.min(v.W, x0 + span + pad); x++) {
           const i = y * v.W + x, b = v.builds.get(i);
           if (!b && !v.nodeT[i]) continue;
-          ctx.fillStyle = b ? made[b.k] : dots[v.nodeT[i]];
+          ctx.fillStyle = b ? made[b.k] : dots[v.nodeT[i]] || '#c9ccd8';
           const s = b ? k : k * 0.7;
           ctx.fillRect(X(x + 0.5) - s / 2, Y(y + 0.5) - s / 2, s, s);
           if (b?.top?.k === 'post' && !b.top.w) empties.push([x, y]);
@@ -1101,9 +1144,11 @@ GAMES.push({
           const i = y * v.W + x, b = v.builds.get(i), X = px + (x - x0) * cell, Y = py + (y - y0) * cell;
           ctx.fillStyle = ground[v.terrain[i]]; ctx.fillRect(X, Y, cell + 0.5, cell + 0.5);
           if (b) { ctx.fillStyle = on[MADE[b.top?.k || b.k] || 5]; ctx.fillRect(X + 1, Y + 1, cell - 2, cell - 2); }
-          else if (v.nodeT[i]) { ctx.fillStyle = on[v.nodeT[i]]; ctx.fillRect(X + cell * 0.22, Y + cell * 0.22, cell * 0.56, cell * 0.56); }
+          else if (v.nodeT[i]) { ctx.fillStyle = v.nodeT[i] === BOULDER ? '#c9ccd8' : on[v.nodeT[i]]; ctx.fillRect(X + cell * 0.22, Y + cell * 0.22, cell * 0.56, cell * 0.56); }
           if (!b && planned.has(i)) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.strokeRect(X + 1.5, Y + 1.5, cell - 3, cell - 3); }
         }
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 14px system-ui'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,12,24,.85)'; ctx.fillStyle = '#eef0ff';
+      for (const isle of v.islands || []) { const lx = px + (isle.cx - x0) * cell, ly = py + (isle.cy - y0) * cell; if (lx > px && lx < px + pw && ly > py && ly < py + ph) { ctx.strokeText(isle.name, lx, ly); ctx.fillText(isle.name, lx, ly); } }
       for (const o of v.present) {
         ctx.save(); ctx.translate(px + (o.x - x0) * cell, py + (o.y - y0) * cell);
         const r = Math.max(7, cell * 0.6);
@@ -1146,7 +1191,7 @@ GAMES.push({
         ctx.fillStyle = ground[v.terrain[t]]; ctx.fillRect(cx + 0.5, cy + 0.5, cell - 1, cell - 1);
         const built = v.builds.get(t), plans = planAt.get(t) || [], isBase = built && v.BUILD[built.k].slot === 'base';
         const lvData = (s.lv || 0) > 0 ? built?.levels?.[s.lv] : built;
-        if (v.nodeT[t] && !(s.lv > 0)) { ctx.fillStyle = dots[v.nodeT[t]]; ctx.beginPath(); ctx.arc(...mid, cell * 0.25, 0, Kit.TAU); ctx.fill(); }
+        if (v.nodeT[t] && !(s.lv > 0)) { ctx.fillStyle = dots[v.nodeT[t]] || '#c9ccd8'; ctx.beginPath(); ctx.arc(...mid, cell * 0.25, 0, Kit.TAU); ctx.fill(); }
         const label = (k, n) => { ctx.fillStyle = '#fff'; ctx.font = `bold ${cell * 0.5}px system-ui`; ctx.fillText(/wall/.test(k) ? n : kindOf(k)[1], ...mid); };
         if (lvData) {
           ctx.fillStyle = kindOf(lvData.k)[2]; ctx.fillRect(cx + 1, cy + 1, cell - 2, cell - 2);

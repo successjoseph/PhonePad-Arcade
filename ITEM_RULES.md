@@ -110,3 +110,9 @@ Placing one outlines the whole building; the builders put it up, paid from the c
 
 ## Not built
 Tiredness, campfire fuel, wells running dry, door locks, stew, workbench queue, red map marker for empty night posts.
+
+## Islands, boulders and boats
+- **World:** a new world is 384×256 tiles: a large Home Island plus five more islands (Longwood, Stoneback, Orchard Isle, Wolfpoint, Ember Isle), each with its own feel. Worlds saved before this (no `gen` in the save) keep loading as the old small island.
+- **Boulders:** stone now comes from rare large boulders. Each holds 40 stones; a swing takes 1 (hands), 3 (pickaxe) or 5 (iron pickaxe) from it. The count grows back 1 stone every 5 s. When the last stone is taken the boulder vanishes, comes back after 1000 s with 0 stones, and fills up again. An empty boulder gives nothing and does not vanish. Bots mine them too.
+- **Trees:** oaks (some turn gold), birches, palms on sand and wind-bent trees on rock. They look different but work the same.
+- **Boat:** 30 wood + 8 fiber at a workbench. Hold it and face water to climb in (1.5× speed, water open, land blocked); face land to step ashore. It is saved with you; if it leaves your bag you wash ashore. Bots stay on their island.

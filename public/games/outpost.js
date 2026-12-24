@@ -11,17 +11,29 @@ GAMES.push({
   desc: 'Survive together on a wild island. Gather, make tools and build a camp before dark. Everything is saved.',
 
   create(hub) {
-    const W = 128, H = 88, WH = W * H, MAX_LV = 4, WALL_H = 2.2, DAY = 420, R = 0.32, SPEED = 4.2, MAXHP = 10, MAXFOOD = 10, MAXTHIRST = 10, SAVE_EVERY = 30;
+    let W = 384, H = 256, WH = W * H, gen = 2; // gen 1 is the old small island, kept so saved worlds still load
+    const MAX_LV = 4, WALL_H = 2.2, DAY = 420, R = 0.32, SPEED = 4.2, MAXHP = 10, MAXFOOD = 10, MAXTHIRST = 10, SAVE_EVERY = 30;
     const BASE_BATCH = 4;
     const LEASH_W = 30, LEASH_H = 17; // players can't spread further apart than one screen
     const WATER = 0, SAND = 1, GRASS = 2, FOREST = 3, ROCKY = 4;
-    const TREE = 1, ROCK = 2, ORE = 3, BUSH = 4;
+    const TREE = 1, ROCK = 2, ORE = 3, BUSH = 4, BOULDER = 5;
+    const BOULDER_HEAL = 5; // seconds for a boulder to grow one stone back
     const NODES = {
       [TREE]: { hits: 6, regrow: 300, solid: true },
       [ROCK]: { hits: 6, regrow: 600, solid: true },
       [ORE]: { hits: 4, regrow: 900, solid: true },
       [BUSH]: { hits: 3, regrow: 180, solid: false },
+      [BOULDER]: { hits: 40, regrow: 1000, solid: true }, // hits = the stones it holds; when they run out it vanishes, then returns empty and fills up again
     };
+    // The sea around home: each island has its own feel (bias: + rockier, - greener; the rest scale what grows there).
+    const ISLES = [
+      { name: 'Home Island', cx: 185, cy: 128, rx: 118, ry: 84, bias: 0 },
+      { name: 'Longwood', cx: 30, cy: 128, rx: 25, ry: 55, bias: -0.2, trees: 1.5, blurb: 'A long strip of thick forest.' },
+      { name: 'Stoneback', cx: 345, cy: 62, rx: 36, ry: 30, bias: 0.32, boulder: 2.5, blurb: 'Bare rock and big boulders.' },
+      { name: 'Orchard Isle', cx: 345, cy: 195, rx: 34, ry: 32, bias: -0.05, bush: 3, blurb: 'Berries grow everywhere.' },
+      { name: 'Wolfpoint', cx: 38, cy: 228, rx: 26, ry: 22, bias: -0.15, trees: 1.3, blurb: 'Wolves watch from the trees.' },
+      { name: 'Ember Isle', cx: 40, cy: 30, rx: 26, ry: 22, bias: 0.4, ore: 3, blurb: 'Iron lies close to the surface.' },
+    ];
     // Single source of truth for all buildable pieces (rules, cost, and 2D/3D visual style).
     const PIECES = {
       base:      { icon: '🟫', name: 'Wood base',  use: 'place on the ground: everything else is built on a base', slot: 'base',  hp: 24, solid: false,       cost: { wood: 6 },           cat: 'struct', c2: '#a07a4a', c3: [0.62, 0.45, 0.27], leg3: [0.40, 0.28, 0.16] },
@@ -56,6 +68,7 @@ GAMES.push({
       ironpick: { icon: '⛏️', name: 'Iron pickaxe', dmg: 4, reach: 1.2, cool: 0.35, tool: 'pick', tier: 1, use: 'mines 5× faster' },
       rod: { icon: '🎣', name: 'Fishing rod', dmg: 1, reach: 1.2, cool: 0.8, tool: 'rod', use: 'face the water and cast' },
       armor: { icon: '🛡️', name: 'Iron armour', use: 'worn: softens every hit' },
+      boat: { icon: '⛵', name: 'Boat', use: 'face water to sail, face land to step ashore' },
       spear: { icon: '🔱', name: 'Spear', dmg: 3, reach: 1.7, cool: 0.5, use: 'fight from further away' },
       sword: { icon: '🗡️', name: 'Iron sword', dmg: 5, reach: 1.4, cool: 0.35, use: 'fight' },
       torch: { icon: '🕯️', name: 'Torch', dmg: 1, reach: 1.1, cool: 0.45, light: 4.5, use: 'lights the dark' },
@@ -74,7 +87,7 @@ GAMES.push({
     };
     const FOODS = ['stew', 'cooked', 'veg', 'berry', 'meat']; // what a bot eats, best first
     const TARGET = { wood: 400, stone: 300, metal: 80 }; // gatherers rest once the clan holds this much
-    const TOOLS = ['axe', 'pick', 'spear', 'sword', 'torch', 'ironaxe', 'ironpick', 'rod', 'armor'];
+    const TOOLS = ['axe', 'pick', 'spear', 'sword', 'torch', 'ironaxe', 'ironpick', 'rod', 'armor', 'boat'];
     const BUILD = PIECES;
     const RECIPES = [
       { k: 'axe', cost: { wood: 3, stone: 2 } },
@@ -98,6 +111,7 @@ GAMES.push({
       { k: 'cooked', cost: { meat: 1 }, near: 'fire' },
       { k: 'plot', cost: BUILD.plot.cost, near: 'bench' },
       { k: 'rod', cost: { wood: 2, fiber: 3 }, near: 'bench' },
+      { k: 'boat', cost: { wood: 30, fiber: 8 }, near: 'bench' },
       { k: 'ironaxe', cost: { metal: 3, wood: 2 }, near: 'bench' },
       { k: 'ironpick', cost: { metal: 3, wood: 2 }, near: 'bench' },
       { k: 'armor', cost: { metal: 6, fiber: 4 }, near: 'bench' },
@@ -120,7 +134,8 @@ GAMES.push({
     const BOT_YIELD = Kit.skill(hub, [1, 1, 2, 2]);
 
     // ---- World state ----
-    let ready = false, seed = 0, time = 20, spawn = { x: W / 2, y: H / 2 };
+    let ready = false, seed = 0, time = 20, spawn = { x: ISLES[0].cx, y: ISLES[0].cy };
+    let islands = [], own = null, sailing = false; // own: which island each tile belongs to (gen 2)
     let terrain, baseT, baseA, nodeT, nodeA, terrainPic = null;
     const changed = new Set(); // node tiles that differ from the generated world
     let regrow = [];           // [tile, time]
@@ -142,7 +157,7 @@ GAMES.push({
     const heroes = new Map();  // account key (bots: bot id) -> hero
     let mobs = [], floaters = [], shake = new Map();
     let field = new Uint16Array(W * H), fieldIn = 0, fireCost = new Uint8Array(W * H), fireDirty = true;
-    let saveIn = SAVE_EVERY, savedAt = -1, saving = false, spawnIn = 1, regrowIn = 5, kitIn = 0, lastPhase = '', banner = null;
+    let saveIn = SAVE_EVERY, savedAt = -1, saving = false, spawnIn = 1, regrowIn = 5, healIn = 5, kitIn = 0, lastPhase = '', banner = null;
     let weather = 'clear', weatherIn = 120;
     const BOT_ROLES = ['builder', 'lumberjack', 'miner', 'farmer', 'guard', 'guard', 'lumberjack', 'miner'];
     const ATTRS = ['str', 'agi', 'end', 'wit', 'lck'], ATTR_CAP = 10;
@@ -181,7 +196,54 @@ GAMES.push({
         return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
       };
     }
-    function generate() {
+    function setGen(g) {
+      gen = g; W = g === 2 ? 384 : 128; H = g === 2 ? 256 : 88; WH = W * H;
+      field = new Uint16Array(WH); fireCost = new Uint8Array(WH); islC = null; own = null; islands = [];
+    }
+    function generate() { if (gen === 2) generateIslands(); else generateOld(); }
+    function generateIslands() {
+      const r = rng(seed), big = noise(r, 28), mid = noise(r, 10), kind = noise(r, 16), fine = noise(r, 5);
+      islands = ISLES.map((s) => ({ ...s }));
+      terrain = new Uint8Array(WH); baseT = new Uint8Array(WH); baseA = new Uint8Array(WH); own = new Uint8Array(WH);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        let e = Infinity, at = 0;
+        for (let k = 0; k < islands.length; k++) { const s = islands[k], dx = (x - s.cx) / s.rx, dy = (y - s.cy) / s.ry, d = dx * dx + dy * dy; if (d < e) { e = d; at = k; } }
+        const h = big(x, y) * 0.55 + mid(x, y) * 0.3 + fine(x, y) * 0.15 - e * 0.75 + 0.2, k = kind(x, y) + (islands[at].bias || 0);
+        const t = h < 0.2 ? WATER : h < 0.25 ? SAND : k > 0.62 ? ROCKY : k < 0.42 ? FOREST : GRASS;
+        own[idx(x, y)] = at; terrain[idx(x, y)] = x < 2 || y < 2 || x >= W - 2 || y >= H - 2 ? WATER : t;
+      }
+      let best = null, bd = Infinity;
+      for (let y = 4; y < H - 4; y++) for (let x = 4; x < W - 4; x++) {
+        const t = terrain[idx(x, y)];
+        if (t !== GRASS && t !== FOREST) continue;
+        const d = Math.hypot(x - ISLES[0].cx, y - ISLES[0].cy); if (d < bd) { bd = d; best = { x, y }; }
+      }
+      best = best || { x: ISLES[0].cx, y: ISLES[0].cy };
+      for (let y = best.y - 2; y <= best.y + 2; y++) for (let x = best.x - 2; x <= best.x + 2; x++) if (inMap(x, y)) terrain[idx(x, y)] = GRASS;
+      spawn = { x: best.x + 0.5, y: best.y + 0.5 };
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = idx(x, y), t = terrain[i], v = r(), s = islands[own[i]], tr = s.trees || 1, bu = s.bush || 1, bo = s.boulder || 1, oo = s.ore || 1;
+        if (Math.abs(x + 0.5 - spawn.x) < 3.5 && Math.abs(y + 0.5 - spawn.y) < 3.5) continue;
+        let n = 0;
+        if (t === FOREST) n = v < 0.12 * tr ? TREE : v < 0.12 * tr + 0.02 * bu ? BUSH : v < 0.12 * tr + 0.02 * bu + 0.002 * bo ? BOULDER : 0;
+        else if (t === GRASS) n = v < 0.018 * tr ? TREE : v < 0.018 * tr + 0.022 * bu ? BUSH : v < 0.018 * tr + 0.022 * bu + 0.0025 * bo ? BOULDER : 0;
+        else if (t === ROCKY) n = v < 0.012 * bo ? BOULDER : v < 0.012 * bo + 0.03 * oo ? ORE : v < 0.012 * bo + 0.03 * oo + 0.012 ? TREE : 0;
+        else if (t === SAND) n = v < 0.007 ? TREE : v < 0.0078 * bo ? BOULDER : 0;
+        baseT[i] = n; baseA[i] = n ? NODES[n].hits : 0;
+      }
+      // A few boulders within reach of the start, so the first pickaxe is possible.
+      for (let placed = 0, tries = 0; placed < 3 && tries < 400; tries++) {
+        const a = r() * Kit.TAU, d = 7 + r() * 8, x = Math.floor(spawn.x + Math.cos(a) * d), y = Math.floor(spawn.y + Math.sin(a) * d);
+        if (!inMap(x, y)) continue;
+        const i = idx(x, y);
+        if (terrain[i] === WATER || baseT[i] === BOULDER) continue;
+        baseT[i] = BOULDER; baseA[i] = NODES[BOULDER].hits; placed++;
+      }
+      nodeT = baseT.slice(); nodeA = baseA.slice();
+      terrainPic = null;
+    }
+    const namedIsle = (e) => { const i = idx(Math.floor(e.x), Math.floor(e.y)); return own && inMap(Math.floor(e.x), Math.floor(e.y)) && terrain[i] !== WATER ? own[i] : -1; };
+    function generateOld() {
       const r = rng(seed), big = noise(r, 18), mid = noise(r, 7), kind = noise(r, 12), fine = noise(r, 4);
       terrain = new Uint8Array(W * H); baseT = new Uint8Array(W * H); baseA = new Uint8Array(W * H);
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -217,12 +279,12 @@ GAMES.push({
 
     // ---- Loading and saving ----
     function fresh() {
-      seed = (Math.random() * 2 ** 31) | 0; time = 20; weather = 'clear'; weatherIn = 120;
+      seed = (Math.random() * 2 ** 31) | 0; time = 20; weather = 'clear'; weatherIn = 120; setGen(2);
       changed.clear(); regrow = []; builds.clear(); bags = []; chars = {}; stock = {}; custom = null; lounges = []; clan = {}; banned = {}; replan();
       generate();
     }
     function restore(d) {
-      seed = d.seed | 0; time = +d.time || 20;
+      seed = d.seed | 0; time = +d.time || 20; setGen(d.gen === 2 ? 2 : 1);
       generate();
       changed.clear();
       for (const [i, t, a] of d.changed || []) if (i >= 0 && i < W * H) { nodeT[i] = t; nodeA[i] = a; changed.add(i); }
@@ -267,7 +329,7 @@ GAMES.push({
       migrateMode = unsupportedList.length ? 'prompt' : null;
     }
     function pack(e) {
-      return { name: e.p.label, x: +e.x.toFixed(2), y: +e.y.toFixed(2), lv: e.lv || 0, hp: +e.hp.toFixed(2), food: +e.food.toFixed(2), thirst: +(e.thirst ?? MAXTHIRST).toFixed(2), inv: e.inv, sel: e.sel, pins: e.pins, bed: e.bed, dead: e.dead > 0 };
+      return { name: e.p.label, x: +e.x.toFixed(2), y: +e.y.toFixed(2), lv: e.lv || 0, boat: e.boat ? 1 : 0, hp: +e.hp.toFixed(2), food: +e.food.toFixed(2), thirst: +(e.thirst ?? MAXTHIRST).toFixed(2), inv: e.inv, sel: e.sel, pins: e.pins, bed: e.bed, dead: e.dead > 0 };
     }
     function snapshot() {
       for (const e of heroes.values()) {
@@ -276,7 +338,7 @@ GAMES.push({
         c.homed = !!e.homed; c.autoHome = !!e.autoHome; c.role = e.role; c.stay = !!e.stay; c.kid = e.kidUntil || 0; c.follow = e.follow || null; c.home = e.home || null; c.banished = !!e.banished; c.camp = e.camp || null; c.preg = Math.round(e.preg || 0); c.inv = e.banished ? e.inv : undefined;
       }
       return JSON.stringify({
-        v: 1, game: 'outpost', seed, time: Math.round(time * 10) / 10, weather, weatherIn: Math.round(weatherIn),
+        v: 1, game: 'outpost', gen, seed, time: Math.round(time * 10) / 10, weather, weatherIn: Math.round(weatherIn),
         changed: [...changed].map((i) => [i, nodeT[i], nodeA[i]]), regrow,
         builds: [...builds].map(([i, b]) => [i, b.k, Math.round(b.hp * 10) / 10, b.n || 1, b.edges && Object.keys(b.edges).length ? b.edges : 0, b.top || 0, b.levels && Object.keys(b.levels).length ? b.levels : 0, b.own || 0]), clan, banned, chestTypes: 1, lounges, hostStash, bags, bagsRescued, chars, stock, plan: custom,
       });
@@ -305,12 +367,13 @@ GAMES.push({
     const levelData = (b, lv = 0) => (!b ? null : lv === 0 ? b : b.levels?.[lv] || null);
     const hasFloorAt = (i, lv = 0) => (lv === 0 ? true : !!builds.get(i)?.levels?.[lv]?.k);
     const hasStairsAt = (i, lv = 0) => levelData(builds.get(i), lv)?.top?.k === 'stairs';
-    function blockedFor(i, creature, lv = 0) {
+    function blockedFor(i, creature, lv = 0) { // while sailing, water is open and land is not
       if (lv > 0) {
         const ld = levelData(builds.get(i), lv);
         return !!(ld?.top && BUILD[ld.top.k].solid === true);
       }
-      if (terrain[i] === WATER) return true;
+      if (terrain[i] === WATER) return !sailing;
+      if (sailing) return true;
       if (nodeT[i] && NODES[nodeT[i]].solid) return true;
       const b = builds.get(i);
       if (b) { const s = BUILD[b.k].solid; if (b.top && BUILD[b.top.k].solid === true) return true; return s === true || (s === 'creatures' && creature); }
@@ -615,9 +678,10 @@ GAMES.push({
           if (lf.inv) e.inv = { ...lf.inv };
         }
         if (c) {
-          Object.assign(e, { x: c.x, y: c.y, lv: c.lv || 0, hp: c.hp, food: c.food, thirst: c.thirst ?? MAXTHIRST - 1, inv: { ...c.inv }, sel: c.sel || 'hand', pins: c.pins || [], bed: c.bed ?? null });
+          Object.assign(e, { x: c.x, y: c.y, lv: c.lv || 0, boat: !!c.boat, hp: c.hp, food: c.food, thirst: c.thirst ?? MAXTHIRST - 1, inv: { ...c.inv }, sel: c.sel || 'hand', pins: c.pins || [], bed: c.bed ?? null });
           if (c.dead || e.hp <= 0) respawn(e);
-          if (blockedAt(e.x, e.y, false)) Object.assign(e, freeNear(e.x, e.y));
+          sailing = !!e.boat; const stuck = blockedAt(e.x, e.y, false); sailing = false;
+          if (stuck) { e.boat = false; Object.assign(e, freeNear(e.x, e.y)); }
         } else if (p.bot) {
           const lead = e.banished && e.camp ? e.camp : [...heroes.values()].find((h) => !h.p.bot) || spawn;
           Object.assign(e, freeNear(lead.x + Kit.rand(-1.5, 1.5), lead.y + Kit.rand(-1.5, 1.5)));
@@ -636,7 +700,7 @@ GAMES.push({
     function respawn(e) {
       const bed = e.bed != null && (builds.get(e.bed)?.k === 'bed' || builds.get(e.bed)?.top?.k === 'bed') ? { x: (e.bed % W) + 0.5, y: Math.floor(e.bed / W) + 0.5 } : null;
       if (e.bed != null && !bed) e.bed = null;
-      Object.assign(e, freeNear((bed || spawn).x, (bed || spawn).y), { lv: 0, hp: MAXHP, food: Math.max(e.food, 6), thirst: Math.max(e.thirst ?? MAXTHIRST, 6), sleeping: false, dead: 0, hurt: 1.5 });
+      Object.assign(e, freeNear((bed || spawn).x, (bed || spawn).y), { lv: 0, boat: false, hp: MAXHP, food: Math.max(e.food, 6), thirst: Math.max(e.thirst ?? MAXTHIRST, 6), sleeping: false, dead: 0, hurt: 1.5 });
     }
     function hurt(e, n) {
       if (e.hurt > 0 || e.dead > 0) return;
@@ -895,6 +959,7 @@ GAMES.push({
     function use(e, list) {
       const k = e.inv[e.sel] > 0 || e.sel === 'hand' ? e.sel : 'hand', it = ITEMS[k];
       e.sel = k;
+      if (k === 'boat') return boatUse(e);
       if (BUILD[k]?.slot === 'blueprint') return;
       if (it.build) {
         const g = ghost(e);
@@ -931,6 +996,20 @@ GAMES.push({
         return;
       }
       swing(e, it, list);
+    }
+    // The boat: face open water to climb in and sail, face land to step ashore. Water is open to you and land is not while you are in it.
+    function boatUse(e) {
+      e.cool = 0.7;
+      const ahead = [0.9, 1.4, 2, 2.8];
+      if (!e.boat) {
+        for (const d of ahead) { const t = aimTile(e, d); if (inMap(t.x, t.y) && terrain[idx(t.x, t.y)] === WATER) { e.boat = true; e.x = t.x + 0.5; e.y = t.y + 0.5; e.sleeping = false; float(e.x, e.y - 0.7, '⛵ Sailing', '#9fd8ff'); return; } }
+        float(e.x, e.y - 0.7, 'Face the water', '#9aa0c3'); return;
+      }
+      for (const d of [...ahead, 3.6]) {
+        const t = aimTile(e, d);
+        if (inMap(t.x, t.y) && terrain[idx(t.x, t.y)] !== WATER && !blockedFor(idx(t.x, t.y), false)) { e.boat = false; e.x = t.x + 0.5; e.y = t.y + 0.5; float(e.x, e.y - 0.7, 'Ashore', '#d6ffe9'); return; }
+      }
+      float(e.x, e.y - 0.7, 'Face the shore', '#9aa0c3');
     }
     function swing(e, it, list) {
       e.cool = it.cool + (e.p.bot ? BOT_SLOW : 0); e.swing = 0.18;
@@ -1020,15 +1099,20 @@ GAMES.push({
       let got = [];
       if (type === TREE) got = [['wood', e.p.bot ? BOT_YIELD : it.tool === 'axe' ? (it.tier ? 5 : 3) : 1]];
       else if (type === ROCK) got = [['stone', e.p.bot ? BOT_YIELD : it.tool === 'pick' ? (it.tier ? 5 : 3) : 1]];
+      else if (type === BOULDER) {
+        if (nodeA[i] <= 0) { if (!e.p.bot) float(x, y - 0.6, 'Still growing back', '#ffd166'); return; }
+        got = [['stone', Math.min(nodeA[i], e.p.bot ? BOT_YIELD : it.tool === 'pick' ? (it.tier ? 5 : 3) : 1)]];
+      }
       else if (type === ORE) {
         if (it.tool !== 'pick') { if (!e.p.bot) float(x, y - 0.6, 'Needs a pickaxe', '#ffd166'); return; }
         got = [['metal', 1]];
       } else if (type === BUSH) got = [['berry', 1], ['fiber', 1]];
       shake.set(i, 0.15);
-      if (e.p.bot && got.length && Math.random() < 0.25 && ((e.role === 'lumberjack' && type === TREE) || (e.role === 'miner' && (type === ROCK || type === ORE)))) got[0][1]++; // the trade's knack: now and then a double haul
+      if (e.p.bot && got.length && Math.random() < 0.25 && ((e.role === 'lumberjack' && type === TREE) || (e.role === 'miner' && (type === ROCK || type === BOULDER || type === ORE)))) got[0][1] = Math.min(got[0][1] + 1, type === BOULDER ? nodeA[i] : 99); // the trade's knack: now and then a double haul
       if (e.p.bot) share(e, got, list); else for (const [k, n] of got) give(e, k, n);
       float(x, y - 0.6, got.map(([k, n]) => `+${n} ${ITEMS[k].icon}`).join(' '), '#d6ffe9');
-      if (--nodeA[i] <= 0) { nodeT[i] = 0; nodeA[i] = 0; regrow.push([i, Math.round(time + NODES[type].regrow)]); fieldIn = 0; }
+      if (type === BOULDER) { nodeA[i] = Math.max(0, nodeA[i] - got[0][1]); if (nodeA[i] <= 0) { nodeT[i] = 0; regrow.push([i, Math.round(time + NODES[type].regrow)]); fieldIn = 0; } }
+      else if (--nodeA[i] <= 0) { nodeT[i] = 0; nodeA[i] = 0; regrow.push([i, Math.round(time + NODES[type].regrow)]); fieldIn = 0; }
       changed.add(i);
     }
     // The building in front of you (within reach), if any.
@@ -1564,7 +1648,7 @@ GAMES.push({
     }
     const centreOf = (i) => ({ x: (i % W) + 0.5, y: Math.floor(i / W) + 0.5 });
     const toolFor = (type) => (type === TREE ? 'axe' : type === BUSH ? 'hand' : 'pick');
-    const GIVES = { [TREE]: ['wood'], [ROCK]: ['stone'], [ORE]: ['metal'], [BUSH]: ['berry', 'fiber'] };
+    const GIVES = { [TREE]: ['wood'], [ROCK]: ['stone'], [BOULDER]: ['stone'], [ORE]: ['metal'], [BUSH]: ['berry', 'fiber'] };
     const others = (e) => [...heroes.values()].filter((o) => o !== e && o.p.bot);
     const botCap = () => Infinity; // the bots can store any amount
     const roomFor = (n) => GIVES[nodeT[n]].some((k) => (stock[k] || 0) < botCap());
@@ -1834,11 +1918,11 @@ GAMES.push({
       const roleMatch = (n) => {
         if (e.food < 4) return nodeT[n] === BUSH;
         if (e.role === 'lumberjack') return nodeT[n] === TREE && wantWood;
-        if (e.role === 'miner') return (nodeT[n] === ROCK && wantStone) || (nodeT[n] === ORE && wantMetal);
+        if (e.role === 'miner') return ((nodeT[n] === ROCK || nodeT[n] === BOULDER) && wantStone) || (nodeT[n] === ORE && wantMetal);
         if (e.role === 'farmer') return nodeT[n] === BUSH;
         return e.role === 'builder' && Object.keys(gshort).length > 0; // cooks, guards and hunters don't gather; a builder only fetches what a job needs
       };
-      const ok = (n, wanted, byRole) => nodeT[n] && roomFor(n) && !taken.has(n) && !(e.skip.get(n) > time) && dist(centreOf(n), lead) < (wanted ? 45 : 13) && (!wanted || GIVES[nodeT[n]].some((k) => gshort[k])) && (!byRole || roleMatch(n));
+      const ok = (n, wanted, byRole) => nodeT[n] && !(nodeT[n] === BOULDER && nodeA[n] <= 0) && roomFor(n) && !taken.has(n) && !(e.skip.get(n) > time) && dist(centreOf(n), lead) < (wanted ? 45 : 13) && (!wanted || GIVES[nodeT[n]].some((k) => gshort[k])) && (!byRole || roleMatch(n));
       let job = e.job != null && nodeT[e.job] && roomFor(e.job) && dist(centreOf(e.job), lead) < (e.hunting ? 46 : 15) ? e.job : null;
       if (job != null && reachN(job).includes(tileOf(e))) {
         const type = nodeT[job];
@@ -2365,7 +2449,12 @@ GAMES.push({
           e.sleeping = false;
           const len = Math.hypot(inp.x, inp.y), vx = (inp.x / len) * m * SPEED * dt, vy = (inp.y / len) * m * SPEED * dt;
           if (e.fly) { e.x = Kit.clamp(e.x + vx * 1.7, 2, W - 2); e.y = Kit.clamp(e.y + vy * 1.7, 2, H - 2); }
-          else move(e, vx, vy, R, false);
+          else { sailing = !!e.boat; const f = e.boat ? 1.5 : 1; move(e, vx * f, vy * f, R, false); sailing = false; }
+        }
+        if (e.boat && !p.bot && !(e.inv.boat > 0)) { e.boat = false; Object.assign(e, freeNear(e.x, e.y)); hub.tell(p.id, 'Without the boat you wash ashore'); }
+        if (!p.bot && own) { // arriving on another island
+          const k = namedIsle(e);
+          if (k !== e.isle) { if (k > 0 && e.isle !== undefined) { banner = { big: islands[k].name, small: islands[k].blurb || '', t: 5 }; hub.tell(p.id, 'You reach ' + islands[k].name); } if (k >= 0 || e.isle === undefined) e.isle = k; }
         }
         if (!e.fly) {
           const ti = tileOf(e), lv = e.lv || 0;
@@ -2441,6 +2530,11 @@ GAMES.push({
         const rate = (weather === 'rain' || weather === 'storm' ? 2 : 1) / 180;
         for (const b of builds.values()) if (b.top?.k === 'plot' && b.top.g < 1) { const was = Math.floor(b.top.g * 3); b.top.g = Math.min(1, b.top.g + (b.top.wet > time ? rate * 2 : rate)); if (Math.floor(b.top.g * 3) !== was || b.top.g >= 1) buildRev++; }
       }
+      // Boulders slowly grow their stones back.
+      if ((healIn -= dt) <= 0) {
+        healIn = BOULDER_HEAL;
+        for (const i of changed) if (nodeT[i] === BOULDER && nodeA[i] < NODES[BOULDER].hits && ++nodeA[i] >= NODES[BOULDER].hits && baseT[i] === BOULDER) changed.delete(i);
+      }
       // Regrowing trees, rocks and bushes.
       if ((regrowIn -= dt) <= 0) {
         regrowIn = 5;
@@ -2449,6 +2543,7 @@ GAMES.push({
           const busy = builds.has(i) || bags.some((b) => Math.floor(b.y) * W + Math.floor(b.x) === i) || [...heroes.values(), ...mobs].some((o) => tileOf(o) === i);
           if (busy) return true;
           nodeT[i] = baseT[i]; nodeA[i] = baseA[i]; changed.delete(i); fieldIn = 0;
+          if (baseT[i] === BOULDER) { nodeA[i] = 0; changed.add(i); } // a boulder comes back empty and fills up again
           return false;
         });
       }
@@ -2545,7 +2640,7 @@ GAMES.push({
           ctx.fillStyle = '#5b3d22'; ctx.fillRect(cx - s * 0.07, cy, s * 0.14, s * 0.4);
           ctx.fillStyle = '#245a2b'; ctx.beginPath(); ctx.arc(cx, cy - s * 0.05, s * 0.46, 0, Kit.TAU); ctx.fill();
           ctx.fillStyle = '#2f7a38'; ctx.beginPath(); ctx.arc(cx - s * 0.1, cy - s * 0.15, s * 0.28, 0, Kit.TAU); ctx.fill();
-        } else if (t === ROCK || t === ORE) {
+        } else if (t === ROCK || t === ORE || t === BOULDER) {
           ctx.fillStyle = '#8a8d99'; ctx.beginPath(); ctx.roundRect(cx - s * 0.4, cy - s * 0.32, s * 0.8, s * 0.66, s * 0.22); ctx.fill();
           ctx.fillStyle = '#a5a9b6'; ctx.beginPath(); ctx.roundRect(cx - s * 0.3, cy - s * 0.28, s * 0.4, s * 0.25, s * 0.1); ctx.fill();
           if (t === ORE) { ctx.fillStyle = '#e8a33d'; for (const [a, b2] of [[-0.15, 0.1], [0.18, -0.05], [0.05, 0.18]]) { ctx.beginPath(); ctx.arc(cx + a * s, cy + b2 * s, s * 0.07, 0, Kit.TAU); ctx.fill(); } }
@@ -2734,7 +2829,7 @@ GAMES.push({
       get ended() { return false; }, endText: '', next() {},
       destroy() { for (const t of pendingTimers) clearTimeout(t); pendingTimers.clear(); save(true); if (typeof removeEventListener === 'function') removeEventListener('beforeunload', onUnload); },
       // Read-only look at the world, for the 3D view.
-      view: () => ({ ready, seed, W, H, WALL_H, terrain, nodeT, builds, mobs, heroes, bags, floaters, banner, PIECES, ITEMS, BUILD, MAXHP, MAXFOOD, MAXTHIRST,
+      view: () => ({ ready, seed, W, H, gen, islands, own, WALL_H, terrain, nodeT, nodeA, builds, mobs, heroes, bags, floaters, banner, PIECES, ITEMS, BUILD, MAXHP, MAXFOOD, MAXTHIRST,
         weather, buildRev, day: dayNum(), clock: clock(), dark: darkness(), present: ready ? present() : [], ghost, kitFor, house: ready ? missing() : [], doorOpen, stock, demoTarget,
         unsupported: unsupportedList, migrateMode }),
       _debug: () => ({
