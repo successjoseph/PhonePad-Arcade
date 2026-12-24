@@ -6,15 +6,15 @@
   "rewrites": [
     {
       "source": "/tv",
-      "destination": "/device.html"
+      "destination": "/device"
     },
     {
       "source": "/pc",
-      "destination": "/device.html"
+      "destination": "/device"
     },
     {
       "source": "/play",
-      "destination": "/device.html"
+      "destination": "/device"
     }
   ],
   "redirects": [
